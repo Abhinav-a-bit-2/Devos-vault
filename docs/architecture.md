@@ -1,26 +1,29 @@
 # Architecture baseline
 
-Status: accepted planning baseline, 2026-10-26. Interfaces and table definitions below are design contracts to implement, not existing features.
+Status: accepted baseline, 2026-10-26; updated 2026-12-11 to describe the code as built in 0.3.0. The decisions below still hold. Where the implementation took a simpler shape than the original plan (module layout, pipeline stages, storage port), the sections below describe what exists and [Divergences from the original plan](#divergences-from-the-original-plan) records the difference.
 
 ## Product boundary
 
-The graph, extraction pipeline, and provenance are the product. A single Python package owns business behavior. The CLI calls its services in process; a later HTTP API exposes the same services to a web client. Existing vault data remains usable offline. External integrations and optional enrichment add information without becoming prerequisites for opening, searching, editing, or exporting a vault.
+The graph, extraction pipeline, and provenance are the product. A single Python package (`devos`) owns business behavior. The CLI and the optional loopback-only FastAPI app (`devos serve`, `web` extra) both call the same services in process; the React/Vite client is prebuilt into `src/devos/web_dist` and shipped in the wheel. Existing vault data remains usable offline. External integrations and optional enrichment add information without becoming prerequisites for opening, searching, editing, or exporting a vault.
 
 ```mermaid
 flowchart TB
-    CLI[CLI] --> Services[Vault, query, and ingestion services]
-    Web[Future web client] --> API[Future HTTP API]
+    CLI[cli.py] --> Services
+    Web[web_dist SPA] --> API[web.py: FastAPI, loopback only]
     API --> Services
-    Services --> Core[Entities, claims, identity, and relation rules]
-    Services --> Pipeline[Discover / Fetch / Parse / Normalize / Resolve / Link / Persist]
-    Pipeline --> Adapters[Source adapters through injected ports]
-    Adapters --> HTTP[Shared HTTP transport and rate policy]
-    Services --> Storage[Storage ports]
-    Pipeline --> Storage
-    Storage --> SQLite[SQLite: graph, claims, snapshots, jobs, FTS]
+    API --> Jobs[jobs.py: JobRunner background thread]
+    Jobs --> Services
+    Services[services.py: VaultService, IngestService] --> Core[core.py: records, entity/relation rules, validate_batch]
+    Services --> Registry[adapters/__init__.py: Registry]
+    Registry --> Adapters[adapters/*: match / discover / extract]
+    Adapters --> Fetcher[ports.Fetcher]
+    Services --> Fetcher
+    Fetcher --> Runtime[runtime.py: SnapshotFetcher + HTTPTransport]
+    Runtime --> Storage
+    Services --> Storage[ports.Storage]
+    Storage --> SQLite[storage/sqlite.py: graph, claims, snapshots, jobs, FTS5]
 ```
-
-The arrows describe calls. Core models and ports do not import adapters, SQLite, CLI, or HTTP frameworks. The application composition root wires concrete implementations to ports.
+The arrows describe calls. `core.py` imports only the standard library, and `ports.py` imports only `core`; neither imports adapters, SQLite, CLI, or HTTP frameworks. Adapters import `core`, `ports`, and their sibling helper modules, never storage. There is no separate composition root: `IngestService` builds the `HTTPTransport` and `SnapshotFetcher` for each target, and the CLI, `web.py`, and `jobs.py` each open a `SQLiteStore` and construct services directly.
 
 ## Decisions
 
@@ -64,24 +67,52 @@ Enable foreign keys on every connection, use short write transactions and bounde
 
 Use ordered, versioned SQL migrations. Set an application/schema version; reject unknown newer schemas and back up before upgrading. Repository ports expose operations such as unit-of-work commit, identity lookup, search, and bounded traversal. Another backend would require a new implementation, migrations, and query-equivalence tests; it is not a configuration-only swap.
 
-## Initial package boundaries
+## Module layout (as built)
+
+The package is flat. Each planned boundary is a module, not a subpackage.
 
 ```text
 src/devos/
-  core/             entities, claims, relation/type rules, identity policy
-  ports/            storage, snapshots, HTTP, clock, credentials, adapter contracts
-  services/         vault, query, ingest, job orchestration
-  pipeline/         deterministic stage implementations and records
-  storage/sqlite/   repositories, FTS projection, migrations, transaction handling
-  adapters/github/ source-specific discovery, parsing, normalization
-  runtime/          adapter registry, runner, transport, config, composition
-  cli/              commands and presentation
-tests/
-  unit/             normalization, parsing, identity, reconciliation
-  integration/      SQLite, retries, adapter fixtures, CLI
+  __init__.py        package version
+  __main__.py        `python -m devos` entry
+  core.py            ENTITY_TYPES, RELATIONS, PREDICATES; Descriptor, Target, Scope, Fact,
+                     Reference, Batch records; validate_batch; DevosError; URL/slug helpers
+  ports.py           Protocols: Transport, Fetcher, Adapter, Storage; Response and Document records
+  services.py        VaultService (read, browse, search, graph, impact, manual edits, export, jobs)
+                     IngestService (enqueue, resume, resolve, persist) and _RecordingFetcher
+  runtime.py         HTTPTransport (bounded, host-restricted, safe redirects) and SnapshotFetcher
+                     (snapshot cache, credential scoping, provider pacing, rate limits, circuit)
+  jobs.py            JobRunner: one background thread that resumes due durable jobs
+  web.py             FastAPI app factory, request/response models, loopback and origin checks
+  cli.py             argparse commands and output formatting
+  adapters/
+    __init__.py      Registry: built-ins plus `devos.adapters` entry points
+    github.py        repository metadata, README, root manifests
+    arxiv.py         Atom entry metadata and abstract
+    huggingface.py   model/dataset metadata and card
+    references.py    shared arXiv / Hugging Face / URL reference extraction
+    dependencies.py  requirements.txt and package.json parsing
+  storage/
+    __init__.py      exports SQLiteStore
+    sqlite.py        connection setup, migrations, snapshots, job/lease state, entity views
+    migrations/      001_initial.sql, 002_provider_leases.sql
+  web_dist/          built SPA assets (source in /web)
+tests/               flat unittest modules; fixtures/ holds sanitized provider payloads
 ```
 
-This is the planned layout, not generated application scaffolding. Select exact dependency versions when implementation starts. Keep an ordinary Python build backend distinct from the dependency/environment manager; uv can manage dependencies but is not itself the name of the selected build backend.
+Tests are not split into unit and integration directories. Provider tests replay fixtures through the real SQLite store, so most of them are integration tests in practice.
+
+## Divergences from the original plan
+
+| Planned | Built | Consequence |
+| --- | --- | --- |
+| `core/`, `ports/`, `services/`, `pipeline/`, `runtime/`, `cli/` subpackages | Single modules of the same names; no `pipeline` module | Import boundaries are kept by convention, not enforced by package structure. `services.py` is the largest module (about 500 lines) and mixes query, manual editing, and ingestion. |
+| Discover / Fetch / Parse / Normalize / Resolve / Link / Persist as separate stages with records | Adapters expose `match`, `discover`, and `extract`; `extract` fetches through an injected `Fetcher` and does its own parse and normalize, returning a `Batch`. Resolve, link, and persist happen together in `IngestService._persist` | There are no intermediate stage records. Replay works because every fetch is recorded as a snapshot before parsing, not because stages are checkpointed. See [adapter-contract.md](adapter-contract.md). |
+| Repository ports with semantic operations (unit of work, identity lookup, search, traversal) | `Storage` protocol exposes `one`, `all`, and `execute` with SQL strings alongside a few semantic methods | Services contain SQL (over 50 call sites in `services.py`), and `jobs.py` queries tables directly. Another backend would need the services rewritten, not just a new port implementation. |
+| Separate composition root wiring implementations to ports | Construction happens at each entry point and inside `IngestService.resume` | Tests inject a fake `Transport` through the service constructor. There is no shared config object. |
+| Entry-point plugins discovered alongside built-ins and auto-matched | Entry-point plugins load only when selected with `--adapter`; only built-ins auto-match. Installed plugins cannot shadow the `github`, `arxiv`, or `huggingface` keys, and duplicate keys become unavailable | Inspecting an input never imports third-party code. |
+| CLI first, HTTP API and SPA later | Both exist; browser imports enqueue jobs for the background `JobRunner`, CLI imports run in the foreground | The durable-job design is exercised by both paths. |
+| `tests/unit` and `tests/integration` | Flat `tests/` | No functional consequence. |
 
 ## Content and plugin boundaries
 
@@ -99,4 +130,4 @@ Installed Python plugins execute with the user's privileges. Entry points provid
 
 ## Later product stages
 
-After milestone 1: dependency/citation extraction and traversal; web search/detail/graph views; Hugging Face and arXiv cross-linking; GitLab and scheduling; optional semantic search and graph analytics. JSON import/round-trip validation follows the initial export format. Each stage gets its own acceptance criteria.
+Delivered: web search/detail/graph views, Hugging Face and arXiv cross-linking (0.2.0), and direct dependency extraction with bounded downstream traversal (0.3.0). Remaining: GitLab and scheduled refresh; nested manifests and lockfiles; JSON import with round-trip validation; review and conflict resolution beyond listing; semantic storage operations in place of SQL in services; optional semantic search and graph analytics. Each stage gets its own acceptance criteria. See [implementation-status.md](implementation-status.md) for current boundaries.
