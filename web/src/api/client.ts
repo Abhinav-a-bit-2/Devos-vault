@@ -23,6 +23,14 @@ export type Trail = components['schemas']['Trail'];
 export type TrailItem = components['schemas']['TrailItem'];
 export type TrailLabel = NonNullable<TrailItem['label']>;
 export type DiscoverResult = components['schemas']['DiscoverResult'];
+export type DecisionSummary = components['schemas']['DecisionSummary'];
+export type DecisionPage = components['schemas']['DecisionPage'];
+export type DecisionDetail = components['schemas']['DecisionDetail'];
+export type DecisionStatus = DecisionSummary['status'];
+export type DecisionEvidence = components['schemas']['DecisionEvidence'];
+export type EvidenceOptions = components['schemas']['EvidenceOptions'];
+export type ClaimView = components['schemas']['ClaimView'];
+export type NewDecision = components['schemas']['DecisionInput'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -63,5 +71,17 @@ export const api = {
   setWatch: (id: string, body: components['schemas']['WatchInput']) => request<WatchStatus>(`/api/entities/${encodeURIComponent(id)}/watch`, 'PUT', body),
   trail: (id: string, depth = 3) => request<Trail>(`/api/entities/${encodeURIComponent(id)}/trail?depth=${depth}`),
   discover: (id: string, body: components['schemas']['DiscoverInput'] = { kinds: ['model', 'dataset'], limit: 20, offline: false }) => request<DiscoverResult>(`/api/entities/${encodeURIComponent(id)}/discover`, 'POST', body),
+  decisions: (statuses: DecisionStatus[]) => request<DecisionPage>(`${endpoint('/api/decisions')}?limit=200&${statuses.map(status => `status=${status}`).join('&')}`),
+  decision: (id: string) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}`),
+  createDecision: (body: NewDecision) => request<DecisionDetail>(endpoint('/api/decisions'), 'POST', body),
+  editDecision: (id: string, body: components['schemas']['DecisionEdit']) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}`, 'PATCH', body),
+  setDecisionStatus: (id: string, action: 'reaffirm' | 'retire') => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/status`, 'POST', { action }),
+  setDecisionOption: (id: string, body: components['schemas']['DecisionOptionInput']) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/options`, 'PUT', body),
+  removeDecisionOption: (id: string, entityId: string) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/options/${encodeURIComponent(entityId)}`, 'DELETE', {}),
+  addEvidence: (id: string, body: components['schemas']['EvidencePin']) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/evidence`, 'POST', body),
+  addLocalEvidence: (id: string, body: components['schemas']['LocalEvidence']) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/local-evidence`, 'POST', body),
+  removeEvidence: (id: string, claimId: string) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/evidence/${encodeURIComponent(claimId)}`, 'DELETE', {}),
+  evidenceOptions: (id: string) => request<EvidenceOptions>(`/api/entities/${encodeURIComponent(id)}/evidence-options`),
+  entityDecisions: (id: string) => request<DecisionSummary[]>(`/api/entities/${encodeURIComponent(id)}/decisions`),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

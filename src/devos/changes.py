@@ -22,6 +22,7 @@ import json
 from typing import Any
 
 from devos.core import DevosError
+from devos.decisions import decision_links, flag as flag_decisions
 from devos.ports import Storage
 
 VOLATILE_KEYS = frozenset({"stargazers_count", "forks_count", "downloads", "likes", "lastModified"})
@@ -265,6 +266,10 @@ class ChangeService:
                     tuple(ids))
         return {"updated": cursor.rowcount, "state": "seen", "counts": self.counts()}
 
+    def present_id(self, change_id: str) -> dict[str, Any] | None:
+        row = self.store.one("SELECT * FROM change_events WHERE id=?", (change_id,))
+        return self._present(row) if row else None
+
     def _get(self, change_id: str) -> dict[str, Any]:
         row = self.store.one("SELECT * FROM change_events WHERE id=?", (change_id,))
         if not row:
@@ -293,15 +298,16 @@ class ChangeService:
                  "new_claim_id": row["new_claim_id"], "attempt_id": row["attempt_id"], "detail": detail,
                  "other": other}
         event["summary"] = summarize(event, other["name"] if other else None)
+        event["decisions"] = decision_links(self.store, row["id"])
         return event
 
 
 def record(store: Storage, before: list[dict[str, Any]], after: list[dict[str, Any]], *, entity_id: str,
            source_id: str, attempt_id: str) -> int:
-    """Detect and store events for one scope. Callers own the transaction."""
+    """Detect and store events for one scope, flagging decisions they affect. Callers own the transaction."""
     drafts = detect(before, after)
     for draft in drafts:
-        store.record_change({**draft, "entity_id": draft["entity_id"] or entity_id, "source_id": source_id,
-                             "attempt_id": attempt_id})
+        event = {**draft, "entity_id": draft["entity_id"] or entity_id, "source_id": source_id, "attempt_id": attempt_id}
+        flag_decisions(store, store.record_change(event), event)
     return len(drafts)
 

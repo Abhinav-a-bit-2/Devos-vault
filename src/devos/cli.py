@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from devos import __version__
-from devos.core import ENTITY_TYPES, RELATIONS, DevosError
+from devos.core import MANUAL_ADD_TYPES, ENTITY_TYPES, RELATIONS, DevosError
 from devos.changes import STATES as CHANGE_STATES, ChangeService
+from devos.decisions import STATUSES as DECISION_STATUSES, DecisionService
 from devos.imports import ImportService
 from devos.navigator import NavigatorService
 from devos.queue import PRIORITIES, QUEUEABLE, STATES, ReadingQueue
@@ -37,7 +38,7 @@ def parser() -> argparse.ArgumentParser:
     mcp = commands.add_parser("mcp", help="Serve read-only agent access over MCP on stdio (needs the mcp extra)")
     mcp.add_argument("--vault", default=argparse.SUPPRESS, help="SQLite vault path (same as the global --vault)")
     add = commands.add_parser("add", help="Create a manual entity")
-    add.add_argument("type", choices=ENTITY_TYPES)
+    add.add_argument("type", choices=MANUAL_ADD_TYPES)
     add.add_argument("name")
     add.add_argument("--description")
     add.add_argument("--url")
@@ -158,6 +159,49 @@ def parser() -> argparse.ArgumentParser:
     change_mark.add_argument("ids", nargs="*", metavar="ID")
     change_mark.add_argument("--as", dest="state", choices=CHANGE_STATES, default="seen")
     change_mark.add_argument("--all", action="store_true", help="Mark every unread change seen")
+    decide = commands.add_parser("decide", help="Record why you chose something, with the evidence behind it")
+    decide.add_argument("title", help='For example "Use VectorKit over FastIndex"')
+    decide.add_argument("--for", dest="chosen", action="append", default=[], metavar="ID", help="Chosen item (repeat)")
+    decide.add_argument("--against", dest="rejected", action="append", default=[], metavar="ID",
+                        help="Rejected alternative (repeat)")
+    decide.add_argument("--evidence", action="append", default=[], metavar="CLAIM",
+                        help="Claim ID that supports the choice (repeat); find IDs with: devos decisions claims ID")
+    decide.add_argument("--evidence-against", action="append", default=[], metavar="CLAIM",
+                        help="Claim ID that argues against the choice (repeat)")
+    decide.add_argument("--local", action="append", default=[], metavar="TEXT",
+                        help="Your own evidence, such as a benchmark you ran (repeat)")
+    decide.add_argument("--context", help="What problem the decision answers")
+    decide.add_argument("--outcome", help="What was decided and why")
+    decisions = commands.add_parser("decisions", help="Decision records and the ones whose evidence changed")
+    decision_commands = decisions.add_subparsers(dest="decision_command")
+    decision_list = decision_commands.add_parser("list", help="List decisions (default: needs review, then active)")
+    for cmd in (decisions, decision_list):
+        cmd.add_argument("--needs-review", action="store_true", default=argparse.SUPPRESS,
+                         help="Only decisions whose evidence changed")
+        cmd.add_argument("--all", action="store_true", default=argparse.SUPPRESS, help="Include retired decisions")
+        cmd.add_argument("--entity", default=argparse.SUPPRESS, metavar="ID", help="Only decisions involving this item")
+        cmd.add_argument("--limit", type=int, default=argparse.SUPPRESS)
+    for name, text in (("show", "A decision with its options, evidence, and what changed"),
+                       ("reaffirm", "Still right: pin the current evidence and clear the flag"),
+                       ("retire", "Keep the record but stop flagging it")):
+        decision_commands.add_parser(name, help=text).add_argument("id")
+    decision_evidence = decision_commands.add_parser("evidence", help="Add or remove evidence on a decision")
+    decision_evidence.add_argument("id")
+    evidence_action = decision_evidence.add_mutually_exclusive_group(required=True)
+    evidence_action.add_argument("--add", metavar="CLAIM", help="Pin a claim as evidence")
+    evidence_action.add_argument("--local", metavar="TEXT", help="Add your own evidence text")
+    evidence_action.add_argument("--remove", metavar="CLAIM", help="Unpin a claim")
+    decision_evidence.add_argument("--against", action="store_true", help="The evidence argues against the choice")
+    decision_evidence.add_argument("--note", help="Why this evidence matters")
+    decision_option = decision_commands.add_parser("option", help="Mark an item chosen or rejected, or remove it")
+    decision_option.add_argument("id")
+    decision_option.add_argument("entity")
+    option_action = decision_option.add_mutually_exclusive_group(required=True)
+    option_action.add_argument("--chosen", action="store_true")
+    option_action.add_argument("--rejected", action="store_true")
+    option_action.add_argument("--remove", action="store_true")
+    decision_claims = decision_commands.add_parser("claims", help="Claims of an item you can pin as evidence")
+    decision_claims.add_argument("entity")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -253,6 +297,80 @@ def _change_text(event: dict[str, Any]) -> str:
     affected = event["affected"]
     lines.append(f"Affected downstream: {len(affected)}" if affected else "Affected downstream: none saved")
     lines.extend(f"  {node['depth']} step(s): [{node['type_key']}] {node['name']}" for node in affected)
+    return "\n".join(lines)
+
+
+def _value_text(value: Any, limit: int = 80) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _claim_text(claim: dict[str, Any] | None) -> str:
+    if not claim:
+        return "(claim missing)"
+    relation = claim.get("relation")
+    if relation:
+        return f"{relation['key'].replace('_', ' ')} {relation['other_name']}"
+    if claim["predicate"] == "local_evidence":
+        return _value_text(claim["value"], 120)
+    return f"{claim['predicate']}: {_value_text(claim['value'])}"
+
+
+def _decisions_text(result: dict[str, Any]) -> str:
+    counts = result["counts"]
+    lines = [f"{counts['needs_review']} need review · {counts['active']} active · {counts['retired']} retired"]
+    if not result["items"]:
+        lines.append('No decisions. Record one with: devos decide "Title" --for ID')
+    for item in result["items"]:
+        mark = "!" if item["status"] == "needs_review" else " "
+        chosen = f" → {', '.join(item['chosen_names'])}" if item["chosen_names"] else ""
+        lines.append(f"{mark} {item['status']:<12} {item['id']}  {item['title']}{chosen}  ({item['evidence_count']} evidence)")
+    if result["total"] > len(result["items"]):
+        lines.append(f"… {result['total'] - len(result['items'])} more; use --limit")
+    return "\n".join(lines)
+
+
+def _decision_text(item: dict[str, Any]) -> str:
+    lines = [item["title"], f"{item['status'].replace('_', ' ')} · {item['id']}"]
+    for label in ("context", "outcome"):
+        if item[label]:
+            lines.append(f"{label.capitalize()}: {item[label]}")
+    for label in ("chosen", "rejected"):
+        names = ", ".join(f"{entity['name']} ({entity['id']})" for entity in item[label]) or "none"
+        lines.append(f"{label.capitalize()}: {names}")
+    lines.append(f"\nEvidence ({len(item['evidence'])})")
+    if not item["evidence"]:
+        lines.append(f"  none yet. Find claims with: devos decisions claims ITEM, then devos decisions evidence {item['id']} --add CLAIM")
+    for evidence in item["evidence"]:
+        claim = evidence["claim"]
+        owner = f"{evidence['entity']['name']}: " if evidence["entity"] and not evidence["local"] else ""
+        source = "your own note" if evidence["local"] else (claim or {}).get("source_url") or "manual value"
+        date = ((claim or {}).get("observed_at") or "")[:10]
+        lines.append(f"  [{evidence['role']}] {owner}{_claim_text(claim)}")
+        lines.append(f"      {source} · {date} · claim {evidence['claim_id']}")
+        if evidence["note"]:
+            lines.append(f"      note: {evidence['note']}")
+        if evidence["changed"]:
+            now = _claim_text(evidence["current"]) if evidence["current"] else "removed from the source"
+            lines.append(f"      CHANGED, now: {now}")
+    if item["flags"]:
+        lines.append(f"\nWhy it needs review ({len(item['flags'])})")
+        for flag in item["flags"]:
+            who = flag["entity"]["name"] if flag["entity"] else ""
+            lines.append(f"  {flag['detected_at'][:10]} {who}: {flag['summary']}  (change {flag['change_id']})")
+        lines.append(f"Still right? devos decisions reaffirm {item['id']}")
+    return "\n".join(lines)
+
+
+def _claims_text(result: dict[str, Any]) -> str:
+    lines = [f"Claims of {result['entity']['name']} you can pin as evidence:"]
+    for claim in result["items"]:
+        mark = "*" if claim["selected"] else " "
+        source = claim["source_url"] or "manual"
+        lines.append(f" {mark} {claim['claim_id']}  {_claim_text(claim)}")
+        lines.append(f"      {source} · {(claim['observed_at'] or '')[:10]}")
+    lines.append("* marks the value shown for the item. Pin one with: devos decisions evidence DECISION --add CLAIM")
     return "\n".join(lines)
 
 
@@ -496,6 +614,54 @@ def main(argv: list[str] | None = None) -> int:
                                       entity_id=getattr(args, "entity", None), limit=getattr(args, "limit", 50))
                 if not args.json:
                     print(_changes_text(result))
+                    return 0
+        elif args.command == "decide":
+            evidence = [{"claim_id": claim, "role": "supports"} for claim in args.evidence]
+            evidence += [{"claim_id": claim, "role": "against"} for claim in args.evidence_against]
+            result = DecisionService(store).create(
+                args.title, context=args.context, outcome=args.outcome, chosen=args.chosen, rejected=args.rejected,
+                evidence=evidence, local_evidence=[{"text": text} for text in args.local])
+            if not args.json:
+                print(_decision_text(result))
+                return 0
+        elif args.command == "decisions":
+            decided = DecisionService(store)
+            command = args.decision_command
+            if command == "claims":
+                result = decided.evidence_options(args.entity)
+                if not args.json:
+                    print(_claims_text(result))
+                    return 0
+            elif command in {None, "list"}:
+                statuses: tuple[str, ...] = ("needs_review",) if getattr(args, "needs_review", False) else \
+                    DECISION_STATUSES if getattr(args, "all", False) else ("needs_review", "active")
+                result = decided.list_decisions(statuses=statuses, entity_id=getattr(args, "entity", None),
+                                                limit=getattr(args, "limit", 50))
+                if not args.json:
+                    print(_decisions_text(result))
+                    return 0
+            else:
+                if command == "reaffirm":
+                    result = decided.reaffirm(args.id)
+                elif command == "retire":
+                    result = decided.retire(args.id)
+                elif command == "evidence":
+                    role = "against" if args.against else "supports"
+                    if args.add:
+                        result = decided.add_evidence(args.id, args.add, role=role, note=args.note)
+                    elif args.local:
+                        result = decided.add_local_evidence(args.id, args.local, role=role, note=args.note)
+                    else:
+                        result = decided.remove_evidence(args.id, args.remove)
+                elif command == "option":
+                    if args.remove:
+                        result = decided.remove_option(args.id, args.entity)
+                    else:
+                        result = decided.set_option(args.id, args.entity, "chosen" if args.chosen else "rejected")
+                else:
+                    result = decided.show(args.id)
+                if not args.json:
+                    print(_decision_text(result))
                     return 0
         elif args.command == "backup":
             store.backup(args.destination)

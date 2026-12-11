@@ -14,9 +14,10 @@ from typing import Any, Iterator
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError, canonical, uid, utcnow
 
 APPLICATION_ID = 0x44564F53
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 # Each step upgrades the vault from the previous version. 001 is the base schema.
-MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql", 4: "004_change_inbox.sql"}
+MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql", 4: "004_change_inbox.sql",
+              5: "005_decisions.sql"}
 
 
 def _migration(name: str) -> str:
@@ -86,7 +87,7 @@ class SQLiteStore:
         script = "\n".join([_migration("001_initial.sql"), *(_migration(MIGRATIONS[v]) for v in sorted(MIGRATIONS))])
         try:
             self.db.executescript("BEGIN IMMEDIATE;\n" + script)
-            self.db.executemany("INSERT INTO entity_types VALUES (?,1)", [(t,) for t in ENTITY_TYPES])
+            self.db.executemany("INSERT OR IGNORE INTO entity_types VALUES (?,1)", [(t,) for t in ENTITY_TYPES])
             self.db.executemany(
                 "INSERT INTO relation_types VALUES (?,?)",
                 [(key, canonical([sorted(left), sorted(right)])) for key, (left, right) in RELATIONS.items()],
@@ -112,8 +113,10 @@ class SQLiteStore:
                 # Statements run one by one: executescript would commit the open transaction.
                 for statement in _statements(_migration(MIGRATIONS[step])):
                     self.db.execute(statement)
-                if step == 2:
-                    self.db.executemany("INSERT OR IGNORE INTO relation_types VALUES (?,?)",
+                if step in (2, 5):
+                    # New relations are added and existing policies pick up new entity types.
+                    self.db.executemany("INSERT INTO relation_types VALUES (?,?) ON CONFLICT(relation_key) "
+                                        "DO UPDATE SET policy=excluded.policy",
                         [(key, canonical([sorted(left), sorted(right)])) for key, (left, right) in RELATIONS.items()])
             self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             self.db.commit()
