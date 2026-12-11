@@ -982,6 +982,318 @@
         }
       }
     },
+    "/api/changes": {
+      "get": {
+        "summary": "Changes",
+        "operationId": "changes",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "unread",
+                  "seen",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              "default": [
+                "unread",
+                "seen"
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "significance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "major",
+                    "minor"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Significance"
+            }
+          },
+          {
+            "name": "entity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entity"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/changes/{change_id}": {
+      "get": {
+        "summary": "Change",
+        "operationId": "change",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          },
+          {
+            "name": "mark_seen",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Mark Seen"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/changes/{change_id}/state": {
+      "post": {
+        "summary": "Set Change State",
+        "operationId": "set_change_state",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeStateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesUpdated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/changes/mark-all-seen": {
+      "post": {
+        "summary": "Mark All Changes Seen",
+        "operationId": "mark_all_changes_seen",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesUpdated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/entities/{entity_id}/watch": {
+      "get": {
+        "summary": "Watch Status",
+        "operationId": "watch_status",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Watch",
+        "operationId": "set_watch",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/github-stars": {
       "post": {
         "summary": "Import Github Stars",
@@ -1061,6 +1373,45 @@
   },
   "components": {
     "schemas": {
+      "AffectedItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type_key": {
+            "type": "string",
+            "title": "Type Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "canonical_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Url"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type_key",
+          "name",
+          "depth"
+        ],
+        "title": "AffectedItem"
+      },
       "BibtexImport": {
         "properties": {
           "text": {
@@ -1118,6 +1469,477 @@
           "text"
         ],
         "title": "BibtexImport"
+      },
+      "ChangeClaim": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "retrieved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieved At"
+          },
+          "locator": {
+            "title": "Locator"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "origin",
+          "state"
+        ],
+        "title": "ChangeClaim"
+      },
+      "ChangeCounts": {
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          },
+          "unread_major": {
+            "type": "integer",
+            "title": "Unread Major"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unread",
+          "unread_major"
+        ],
+        "title": "ChangeCounts"
+      },
+      "ChangeDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/ChangeEntity"
+          },
+          "edge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Id"
+          },
+          "predicate": {
+            "type": "string",
+            "title": "Predicate"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Kind"
+          },
+          "significance": {
+            "type": "string",
+            "enum": [
+              "major",
+              "minor"
+            ],
+            "title": "Significance"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "seen",
+              "dismissed"
+            ],
+            "title": "State"
+          },
+          "detected_at": {
+            "type": "string",
+            "title": "Detected At"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "old_claim_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Claim Id"
+          },
+          "new_claim_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Claim Id"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeEntity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diff": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Diff"
+          },
+          "diff_truncated": {
+            "type": "boolean",
+            "title": "Diff Truncated",
+            "default": false
+          },
+          "affected": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedItem"
+            },
+            "type": "array",
+            "title": "Affected"
+          },
+          "affected_truncated": {
+            "type": "boolean",
+            "title": "Affected Truncated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "entity",
+          "predicate",
+          "kind",
+          "significance",
+          "state",
+          "detected_at",
+          "summary",
+          "detail",
+          "affected",
+          "affected_truncated"
+        ],
+        "title": "ChangeDetail"
+      },
+      "ChangeEntity": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type_key": {
+            "type": "string",
+            "title": "Type Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "canonical_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type_key",
+          "name"
+        ],
+        "title": "ChangeEntity"
+      },
+      "ChangeItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/ChangeEntity"
+          },
+          "edge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Id"
+          },
+          "predicate": {
+            "type": "string",
+            "title": "Predicate"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Kind"
+          },
+          "significance": {
+            "type": "string",
+            "enum": [
+              "major",
+              "minor"
+            ],
+            "title": "Significance"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "seen",
+              "dismissed"
+            ],
+            "title": "State"
+          },
+          "detected_at": {
+            "type": "string",
+            "title": "Detected At"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "old_claim_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Claim Id"
+          },
+          "new_claim_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Claim Id"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeEntity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "entity",
+          "predicate",
+          "kind",
+          "significance",
+          "state",
+          "detected_at",
+          "summary",
+          "detail"
+        ],
+        "title": "ChangeItem"
+      },
+      "ChangePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ChangeCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "counts"
+        ],
+        "title": "ChangePage"
+      },
+      "ChangeStateInput": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "seen",
+              "dismissed"
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "ChangeStateInput"
+      },
+      "ChangesUpdated": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "seen",
+              "dismissed"
+            ],
+            "title": "State"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ChangeCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updated",
+          "state",
+          "counts"
+        ],
+        "title": "ChangesUpdated"
       },
       "EntityDetail": {
         "properties": {
@@ -1780,6 +2602,16 @@
             "title": "Queue",
             "default": 0
           },
+          "changes": {
+            "type": "integer",
+            "title": "Changes",
+            "default": 0
+          },
+          "watches": {
+            "type": "integer",
+            "title": "Watches",
+            "default": 0
+          },
           "by_type": {
             "additionalProperties": {
               "type": "integer"
@@ -2352,6 +3184,105 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WatchInput": {
+        "properties": {
+          "watched": {
+            "type": "boolean",
+            "title": "Watched"
+          },
+          "interval_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "watched"
+        ],
+        "title": "WatchInput"
+      },
+      "WatchStatus": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id"
+          },
+          "watched": {
+            "type": "boolean",
+            "title": "Watched"
+          },
+          "refreshable": {
+            "type": "boolean",
+            "title": "Refreshable"
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "title": "Interval Seconds"
+          },
+          "next_due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due At"
+          },
+          "last_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Job Id"
+          },
+          "last_job_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Job State"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "watched",
+          "refreshable",
+          "interval_seconds"
+        ],
+        "title": "WatchStatus"
       }
     }
   }

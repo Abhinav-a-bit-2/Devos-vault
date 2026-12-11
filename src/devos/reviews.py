@@ -72,6 +72,14 @@ class ReviewService:
         for claim in self.store.all("SELECT * FROM claims WHERE entity_id=? ORDER BY id", (redirected,)):
             self._move_claim(claim, entity_id=survivor, edge_id=None, mapping=mapping)
         self._move_edges(survivor, redirected, mapping)
+        # The inbox and schedule follow the item: events move, and the survivor keeps its own watch if any.
+        self.store.execute("UPDATE change_events SET entity_id=? WHERE entity_id=?", (survivor, redirected))
+        if self.store.one("SELECT entity_id FROM watches WHERE entity_id=? AND enabled=1", (survivor,)):
+            self.store.execute("DELETE FROM watches WHERE entity_id=?", (redirected,))
+        else:
+            self.store.execute("DELETE FROM watches WHERE entity_id=? AND EXISTS "
+                               "(SELECT 1 FROM watches WHERE entity_id=? AND enabled=1)", (survivor, redirected))
+            self.store.execute("UPDATE watches SET entity_id=? WHERE entity_id=?", (survivor, redirected))
         now = utcnow()
         self.store.execute("UPDATE entities SET merged_into_id=?,updated_at=? WHERE id=?", (survivor, now, redirected))
         self.store.execute("DELETE FROM entity_search WHERE entity_id=?", (redirected,))
@@ -102,6 +110,7 @@ class ReviewService:
             if existing:
                 for claim in claims:
                     self._move_claim(claim, entity_id=None, edge_id=existing["id"], mapping=mapping)
+                self.store.execute("UPDATE change_events SET edge_id=? WHERE edge_id=?", (existing["id"], edge["id"]))
                 self.store.execute("DELETE FROM edges WHERE id=?", (edge["id"],))
                 mapping["edges_folded"][edge["id"]] = existing["id"]
             else:

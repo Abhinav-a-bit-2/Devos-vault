@@ -249,7 +249,7 @@ class MCPProtocolTests(MCPFixtures):
                 return (await client.list_tools()).tools, client.instructions
         tools, instructions = asyncio.run(run())
         self.assertEqual({t.name for t in tools}, {"search", "get_entity", "get_evidence", "neighbors",
-                                                   "downstream_impact", "list_reviews", "reading_queue"})
+                                                   "downstream_impact", "list_reviews", "reading_queue", "list_changes"})
         for tool in tools:
             self.assertTrue(tool.annotations.read_only_hint, tool.name)
             self.assertFalse(tool.annotations.destructive_hint, tool.name)

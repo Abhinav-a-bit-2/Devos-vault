@@ -37,7 +37,7 @@ Every feature earns its place, but two need reshaping and the order should chang
 6. F3 decision records, slimmed (0.9)
 7. F2 pinned reports, then P0b and importable bundles (1.0)
 
-Abhinav accepted this order on 2026-12-12. It replaces the release column in the order table below. P0a is built in its slimmed form: merge and keep separate only. F6 is built read-only on branch claude/project-thread-0xe5v4 (see [mcp.md](mcp.md)); `list_changes` waits for P1. Onboarding is built on branch claude/project-thread-nh9y49 (see [onboarding.md](onboarding.md)): reading queue, GitHub stars and BibTeX import; Zotero and requirements import are not included.
+Abhinav accepted this order on 2026-12-12. It replaces the release column in the order table below. P0a is built in its slimmed form: merge and keep separate only. F6 is built read-only on branch claude/project-thread-0xe5v4 (see [mcp.md](mcp.md)); `list_changes` waits for P1. Onboarding is built on branch claude/project-thread-nh9y49 (see [onboarding.md](onboarding.md)): reading queue, GitHub stars and BibTeX import; Zotero and requirements import are not included. P1 change inbox is built on branch claude/project-thread-c20vrf (see [changes.md](changes.md)), with MCP `list_changes`.
 
 ## Goal
 

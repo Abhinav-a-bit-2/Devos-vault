@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from devos import __version__
 from devos.adapters import Registry
+from devos.changes import record as record_changes
 from devos.core import (
     ENTITY_TYPES, PREDICATES, RELATIONS, Batch, DevosError, canonical, digest,
     safe_url, uid, utcnow, validate_batch,
@@ -50,7 +51,9 @@ class VaultService:
                 "sources": self.store.one("SELECT count(*) AS n FROM sources")["n"],
                 "active_jobs": self.store.one("SELECT count(*) AS n FROM jobs WHERE state IN ('pending','running','retry_wait')")["n"],
                 "reviews": self.store.one("SELECT count(*) AS n FROM review_items WHERE state='open'")["n"],
-                "queue": ReadingQueue(self.store).list(limit=1)["total"]}
+                "queue": ReadingQueue(self.store).list(limit=1)["total"],
+                "changes": self.store.one("SELECT count(*) AS n FROM change_events WHERE state='unread'")["n"],
+                "watches": self.store.one("SELECT count(*) AS n FROM watches WHERE enabled=1")["n"]}
 
     def browse(self, *, query: str = "", entity_type: str | None = None, limit: int = 30, offset: int = 0) -> dict[str, Any]:
         if not 1 <= limit <= 100 or offset < 0 or (entity_type and entity_type not in ENTITY_TYPES):
@@ -266,7 +269,7 @@ class VaultService:
 
     def export(self, *, include_raw: bool = False) -> dict[str, Any]:
         tables = ("entity_types", "relation_types", "entities", "identifiers", "edges", "claims", "claim_observations",
-                  "sources", "snapshots", "review_items", "merge_events", "scope_heads")
+                  "sources", "snapshots", "review_items", "merge_events", "scope_heads", "watches", "change_events")
         # A consistent read snapshot; no write lock or half-exported target commits.
         self.store.execute("BEGIN")
         try:
@@ -440,6 +443,7 @@ class IngestService(VaultService):
             entity_id, review = self._resolve(batch)
             touched = {entity_id}
             linked_ids: set[str] = set()
+            changes = 0
             for scope in batch.scopes:
                 snapshot = self.store.snapshot(scope.snapshot_id)
                 source_id = snapshot["source_id"]
@@ -449,6 +453,8 @@ class IngestService(VaultService):
                                       "WHERE h.source_id=? AND h.producer_key=? AND h.scope=?", (source_id, producer, scope.name))
                 promote = scope.complete and (not head or snapshot["observed_at"] >= head["observed_at"])
                 reconcile = promote and scope.freshness in {"fresh", "revalidated", "replay"}
+                # Changes are only news when the scope was seen before; a first import is not a diff.
+                before = self.store.scope_claims(source_id, producer, scope.name, entity_id) if reconcile and head else None
                 if reconcile:
                     previous = self.store.all("SELECT DISTINCT entity_id FROM claims WHERE source_id=? AND producer_key=? AND scope=? AND origin='inferred' AND entity_id IS NOT NULL", (source_id, producer, scope.name))
                     touched.update(row["entity_id"] for row in previous)
@@ -485,6 +491,10 @@ class IngestService(VaultService):
                                 source_id=source_id, snapshot_id=scope.snapshot_id, attempt_id=target["attempt_id"],
                                 producer=producer, version=version, config=config, scope=scope.name,
                                 state="active" if promote else "historical", locator=ref.locator)
+                if before is not None:
+                    after = self.store.scope_claims(source_id, producer, scope.name, entity_id)
+                    changes += record_changes(self.store, before, after, entity_id=entity_id,
+                                              source_id=source_id, attempt_id=target["attempt_id"])
                 if promote:
                     # BEGIN IMMEDIATE serializes the head read and replacement. No network
                     # or parsing occurs between this generation check and the write.
@@ -501,7 +511,7 @@ class IngestService(VaultService):
                 self.before_commit()
             self.store.check_lease(target["id"], target["lease_token"])
             self.store.finish_target(target["id"], target["lease_token"], state="committed",
-                result={"entity_id": entity_id, "linked_entity_ids": sorted(linked_ids), "review_required": review, "queued": queued, "warnings": list(batch.warnings),
+                result={"entity_id": entity_id, "linked_entity_ids": sorted(linked_ids), "review_required": review, "queued": queued, "changes": changes, "warnings": list(batch.warnings),
                         "scopes": [asdict(scope) for scope in batch.scopes]}, coverage=[asdict(scope) for scope in batch.scopes])
 
 
