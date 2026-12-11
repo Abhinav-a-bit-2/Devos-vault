@@ -20,6 +20,8 @@ from devos import __version__
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
 from devos.jobs import JobRunner
 from devos.ports import Transport
+from devos.imports import ImportService
+from devos.queue import ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
 from devos.storage import SQLiteStore
@@ -80,6 +82,66 @@ class Review(BaseModel):
 
 class ReviewDetail(Review):
     entities: list[ReviewEntity]
+
+
+QueueState = Literal["to_read", "reading", "done"]
+Priority = Literal["high", "normal", "low"]
+
+
+class QueueStatus(BaseModel):
+    state: QueueState
+    priority: Priority
+    set_at: str
+    claim_id: str
+
+
+class QueueItem(BaseModel):
+    id: str
+    type_key: str
+    name: str
+    description: str = ""
+    canonical_url: str | None = None
+    status: QueueStatus | None = None
+
+
+class QueuePage(BaseModel):
+    items: list[QueueItem]
+    total: int
+    truncated: bool
+    counts: dict[str, int]
+    states: list[str]
+
+
+class QueueInput(InputModel):
+    state: QueueState
+    priority: Priority | None = None
+
+
+class StarsImport(InputModel):
+    user: str = Field(min_length=1, max_length=40)
+    limit: int = Field(default=100, ge=1, le=1000)
+    offline: bool = False
+    queue: QueueState | None = None
+    priority: Priority | None = None
+
+
+class BibtexImport(InputModel):
+    text: str = Field(min_length=1, max_length=900_000)
+    add_unmatched: bool = True
+    offline: bool = False
+    queue: QueueState | None = None
+    priority: Priority | None = None
+
+
+class ImportResult(BaseModel):
+    source: str
+    job_id: str | None = None
+    inputs: list[str]
+    found: int
+    truncated: bool
+    skipped: list[dict[str, str]]
+    added: list[dict[str, str]]
+    existing: list[dict[str, str]]
 
 
 class IngestInput(InputModel):
@@ -157,6 +219,7 @@ class Overview(BaseModel):
     sources: int
     active_jobs: int
     reviews: int
+    queue: int = 0
     by_type: dict[str, int]
 
 
@@ -337,6 +400,42 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
     def resolve_review(review_id: str, body: ReviewResolution):
         return with_vault(lambda service: ReviewService(service.store).resolve(
             review_id, body.decision, survivor=body.survivor, reason=body.reason))
+
+    @app.get("/api/queue", operation_id="queue", response_model=QueuePage)
+    def queue(state: list[QueueState] = Query(default=["reading", "to_read"]), type: str | None = None,
+              limit: int = Query(default=50, ge=1, le=200)):
+        return with_vault(lambda service: ReadingQueue(service.store).list(
+            states=tuple(dict.fromkeys(state)), entity_type=type, limit=limit))
+
+    @app.put("/api/queue/{entity_id}", operation_id="set_queue_status", response_model=QueueItem)
+    def set_queue_status(entity_id: str, body: QueueInput):
+        return with_vault(lambda service: ReadingQueue(service.store).set(entity_id, body.state, priority=body.priority))
+
+    @app.delete("/api/queue/{entity_id}", operation_id="remove_from_queue", response_model=QueueItem)
+    def remove_from_queue(entity_id: str):
+        return with_vault(lambda service: ReadingQueue(service.store).remove(entity_id))
+
+    def run_import(operation: Callable[[ImportService], dict[str, Any]]) -> dict[str, Any]:
+        store = SQLiteStore(path)
+        try:
+            result = operation(ImportService(store, transport=transport))
+        finally:
+            store.close()
+        if result["job_id"]:
+            runner.wake()
+        return result
+
+    @app.post("/api/imports/github-stars", operation_id="import_github_stars", response_model=ImportResult,
+              status_code=202)
+    def import_github_stars(body: StarsImport):
+        return run_import(lambda importer: importer.github_stars(
+            body.user, limit=body.limit, offline=body.offline, queue=body.queue, priority=body.priority))
+
+    @app.post("/api/imports/bibtex", operation_id="import_bibtex", response_model=ImportResult, status_code=202)
+    def import_bibtex(body: BibtexImport):
+        return run_import(lambda importer: importer.bibtex(
+            body.text, offline=body.offline, add_unmatched=body.add_unmatched, queue=body.queue,
+            priority=body.priority))
 
     static = Path(str(files("devos").joinpath("web_dist")))
     if (static / "assets").is_dir():

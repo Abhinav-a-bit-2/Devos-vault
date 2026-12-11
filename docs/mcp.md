@@ -70,6 +70,7 @@ Every tool returns the same envelope, plus tool-specific keys:
 | `neighbors(entity_id, relation?, direction="both", limit=50)` | Directly linked items with the evidence for each link. |
 | `downstream_impact(entity_id, depth=3, limit=50)` | Items that depend on, are fine-tuned from, or derive from this one, with link evidence. |
 | `list_reviews(state="open", limit=50)` | Identity reviews; resolving stays a human action in `devos reviews`. |
+| `reading_queue(state="active", limit=20)` | The reading queue: reading, then to read by priority and age, with when each status was set. `state` is active, to_read, reading, done, or all. Each item's status claim is a fact. |
 
 The resource `devos://entity/{id}` returns the same JSON as `get_entity`.
 

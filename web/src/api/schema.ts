@@ -279,10 +279,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Queue */
+        get: operations["queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queue/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Queue Status */
+        put: operations["set_queue_status"];
+        post?: never;
+        /** Remove From Queue */
+        delete: operations["remove_from_queue"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/github-stars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Github Stars */
+        post: operations["import_github_stars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/bibtex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Bibtex */
+        post: operations["import_bibtex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BibtexImport */
+        BibtexImport: {
+            /** Text */
+            text: string;
+            /**
+             * Add Unmatched
+             * @default true
+             */
+            add_unmatched: boolean;
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+            /** Queue */
+            queue?: ("to_read" | "reading" | "done") | null;
+            /** Priority */
+            priority?: ("high" | "normal" | "low") | null;
+        };
         /** EntityDetail */
         EntityDetail: {
             /** Id */
@@ -420,6 +508,31 @@ export interface components {
             /** Depth */
             depth: number;
         };
+        /** ImportResult */
+        ImportResult: {
+            /** Source */
+            source: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Inputs */
+            inputs: string[];
+            /** Found */
+            found: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Skipped */
+            skipped: {
+                [key: string]: string;
+            }[];
+            /** Added */
+            added: {
+                [key: string]: string;
+            }[];
+            /** Existing */
+            existing: {
+                [key: string]: string;
+            }[];
+        };
         /** IngestInput */
         IngestInput: {
             /** Inputs */
@@ -499,10 +612,74 @@ export interface components {
             active_jobs: number;
             /** Reviews */
             reviews: number;
+            /**
+             * Queue
+             * @default 0
+             */
+            queue: number;
             /** By Type */
             by_type: {
                 [key: string]: number;
             };
+        };
+        /** QueueInput */
+        QueueInput: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "to_read" | "reading" | "done";
+            /** Priority */
+            priority?: ("high" | "normal" | "low") | null;
+        };
+        /** QueueItem */
+        QueueItem: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Canonical Url */
+            canonical_url?: string | null;
+            status?: components["schemas"]["QueueStatus"] | null;
+        };
+        /** QueuePage */
+        QueuePage: {
+            /** Items */
+            items: components["schemas"]["QueueItem"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** States */
+            states: string[];
+        };
+        /** QueueStatus */
+        QueueStatus: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "to_read" | "reading" | "done";
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "high" | "normal" | "low";
+            /** Set At */
+            set_at: string;
+            /** Claim Id */
+            claim_id: string;
         };
         /** Relation */
         Relation: {
@@ -593,6 +770,25 @@ export interface components {
             survivor?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /** StarsImport */
+        StarsImport: {
+            /** User */
+            user: string;
+            /**
+             * Limit
+             * @default 100
+             */
+            limit: number;
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+            /** Queue */
+            queue?: ("to_read" | "reading" | "done") | null;
+            /** Priority */
+            priority?: ("high" | "normal" | "low") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1186,6 +1382,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue: {
+        parameters: {
+            query?: {
+                state?: ("to_read" | "reading" | "done")[];
+                type?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_queue_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_from_queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_github_stars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarsImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_bibtex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BibtexImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
                 };
             };
             /** @description Validation Error */

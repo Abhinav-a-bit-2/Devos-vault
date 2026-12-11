@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from devos import __version__
 from devos.core import RELATIONS, DevosError, utcnow
 from devos.ports import Storage
+from devos.queue import STATES, ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import VaultService
 from devos.storage import SQLiteStore
@@ -178,6 +179,23 @@ class AgentReader:
         reviews = [self._review(row) for row in rows[:limit]]
         return self._envelope(facts=[], conflicts=[], missing=[], reviews=reviews,
                               truncated=len(rows) > limit, state=state)
+
+    def reading_queue(self, *, state: str = "active", limit: int = 20) -> dict[str, Any]:
+        _check_range("limit", limit, 1, 100)
+        if state not in {"active", "all", *STATES}:
+            raise DevosError("invalid_input", "state must be active, all, to_read, reading, or done.")
+        states = ("reading", "to_read") if state == "active" else STATES if state == "all" else (state,)
+        result = ReadingQueue(self.store).list(states=states, limit=limit)
+        facts = [{"predicate": "status", "value": {key: item["status"][key] for key in ("state", "priority", "set_at")},
+                  "claim_id": item["status"]["claim_id"], "entity_id": item["id"], "origin": "manual",
+                  "selected": True} for item in result["items"]]
+        items = [{"id": item["id"], "type": item["type_key"], "name": item["name"],
+                  "canonical_url": item["canonical_url"], "state": item["status"]["state"],
+                  "priority": item["status"]["priority"], "since": item["status"]["set_at"]}
+                 for item in result["items"]]
+        return self._envelope(facts=facts, conflicts=self._conflicts({item["id"] for item in items}), missing=[],
+                              items=items, counts=result["counts"], total=result["total"],
+                              truncated=result["truncated"], state=state)
 
     # Envelope parts
 
@@ -352,6 +370,15 @@ def create_server(vault_path: str | Path) -> MCPServer:
         resolved, or all. Resolving them is a human action in devos.
         """
         return _reader_call(path, lambda r: r.list_reviews(state=state, limit=limit))
+
+    @server.tool(annotations=read_only)
+    def reading_queue(state: str = "active", limit: int = 20) -> dict[str, Any]:
+        """The user's reading queue: items they are reading, then items to read by priority
+        (oldest first), with when each status was set. state is active (reading and to_read,
+        the default), to_read, reading, done, or all. Use it to answer "what should I read next?".
+        Changing a status is a human action in devos.
+        """
+        return _reader_call(path, lambda r: r.reading_queue(state=state, limit=limit))
 
     @server.resource("devos://entity/{entity_id}", mime_type="application/json",
                      description="An entity with its facts, conflicts, and missing data, as get_entity returns it.")

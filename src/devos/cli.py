@@ -12,6 +12,8 @@ from typing import Any
 
 from devos import __version__
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
+from devos.imports import ImportService
+from devos.queue import PRIORITIES, QUEUEABLE, STATES, ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
 from devos.storage import SQLiteStore
@@ -87,6 +89,36 @@ def parser() -> argparse.ArgumentParser:
     choice.add_argument("--merge-into", metavar="ENTITY", help="Merge into this entity (one of the review's two)")
     choice.add_argument("--keep-separate", action="store_true", help="Record that these are different items")
     resolve.add_argument("--reason")
+    queue = commands.add_parser("queue", help="Your reading queue: what to read next")
+    queue_commands = queue.add_subparsers(dest="queue_command")
+    queue_list = queue_commands.add_parser("list", help="List the queue (default: reading, then to read)")
+    queue_list.add_argument("--state", choices=STATES, action="append",
+                            help="Repeat to show several; default reading and to_read")
+    queue_list.add_argument("--type", choices=QUEUEABLE)
+    queue_list.add_argument("--limit", type=int, default=20)
+    queue_set = queue_commands.add_parser("set", help="Set an item's status (adds it to the queue)")
+    queue_set.add_argument("id")
+    queue_set.add_argument("state", choices=STATES)
+    queue_set.add_argument("--priority", choices=PRIORITIES)
+    queue_remove = queue_commands.add_parser("remove", help="Take an item off the queue (history is kept)")
+    queue_remove.add_argument("id")
+    queue_history = queue_commands.add_parser("history", help="Every status an item has had")
+    queue_history.add_argument("id")
+    imports = commands.add_parser("import", help="Bring in GitHub stars or a BibTeX library")
+    import_commands = imports.add_subparsers(dest="import_command", required=True)
+    stars = import_commands.add_parser("github-stars", help="Import a user's public starred repositories")
+    stars.add_argument("user")
+    stars.add_argument("--limit", type=int, default=100, help="Most recent stars to import (1-1000, default 100)")
+    bibtex = import_commands.add_parser("bibtex", help="Import a .bib file (needs the bibtex extra)")
+    bibtex.add_argument("file", help="Path to a .bib file; - reads stdin")
+    bibtex.add_argument("--skip-unmatched", action="store_true",
+                        help="Do not add entries without an arXiv ID or supported URL as manual papers")
+    for cmd in (stars, bibtex):
+        cmd.add_argument("--queue", nargs="?", const="to_read", choices=STATES, metavar="STATUS",
+                         help="Also put imported items on the reading queue (default status to_read)")
+        cmd.add_argument("--priority", choices=PRIORITIES)
+        cmd.add_argument("--offline", action="store_true", help="Use retained snapshots only")
+        cmd.add_argument("--no-run", action="store_true", help="Only create the job; run it later with jobs resume")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -112,6 +144,41 @@ def _emit(value: Any, machine: bool) -> None:
             print(json.dumps(value, ensure_ascii=False, indent=2))
     else:
         print(value)
+
+
+def _queue_text(result: dict[str, Any]) -> str:
+    counts = result["counts"]
+    lines = [f"Reading {counts['reading']} · To read {counts['to_read']} · Done {counts['done']}"]
+    if not result["items"]:
+        lines.append("Nothing here. Add an item with: devos queue set ID to_read")
+    for item in result["items"]:
+        status = item["status"]
+        flag = "" if status["priority"] == "normal" or status["state"] != "to_read" else f" ({status['priority']})"
+        lines.append(f"{status['state']:<8} {item['id']}  [{item['type_key']}] {item['name']}{flag}")
+    if result["truncated"]:
+        lines.append(f"… {result['total'] - len(result['items'])} more; use --limit")
+    return "\n".join(lines)
+
+
+def _import_text(result: dict[str, Any]) -> str:
+    lines = [f"Found {result['found']}; {len(result['inputs'])} to fetch, {len(result['added'])} added as manual papers, "
+             f"{len(result['existing'])} already saved, {len(result['skipped'])} skipped."]
+    if result.get("truncated"):
+        lines.append("Stopped at --limit; raise it to import more.")
+    for item in result["skipped"]:
+        lines.append(f"  skipped {item['input']}: {item['reason']}")
+    job = result.get("job")
+    if job:
+        states: dict[str, int] = {}
+        for target in job["targets"]:
+            states[target["state"]] = states.get(target["state"], 0) + 1
+        summary = ", ".join(f"{count} {state}" for state, count in sorted(states.items()))
+        lines.append(f"Job {job['id']}: {job['state']} ({summary})")
+        if job["state"] != "complete":
+            lines.append(f"Resume later with: devos jobs resume {job['id']}")
+    elif result["job_id"]:
+        lines.append(f"Job {result['job_id']} created; run it with: devos jobs resume {result['job_id']}")
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -202,6 +269,35 @@ def main(argv: list[str] | None = None) -> int:
                                          survivor=args.merge_into, reason=args.reason)
             else:
                 result = service.list_reviews(state=getattr(args, "state", "open"))
+        elif args.command == "queue":
+            reading = ReadingQueue(store)
+            if args.queue_command == "set":
+                result = reading.set(args.id, args.state, priority=args.priority)
+            elif args.queue_command == "remove":
+                result = reading.remove(args.id)
+            elif args.queue_command == "history":
+                result = reading.history(args.id)
+            else:
+                result = reading.list(states=tuple(getattr(args, "state", None) or ("reading", "to_read")),
+                                      entity_type=getattr(args, "type", None), limit=getattr(args, "limit", 20))
+                if not args.json:
+                    print(_queue_text(result))
+                    return 0
+        elif args.command == "import":
+            importer = ImportService(store)
+            if args.import_command == "github-stars":
+                result = importer.github_stars(args.user, limit=args.limit, offline=args.offline,
+                                               queue=args.queue, priority=args.priority)
+            else:
+                text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text("utf-8")
+                result = importer.bibtex(text, offline=args.offline, add_unmatched=not args.skip_unmatched,
+                                         queue=args.queue, priority=args.priority)
+            if result["job_id"] and not args.no_run:
+                result["job"] = IngestService(store).resume(result["job_id"])
+                exit_code = 0 if result["job"]["state"] == "complete" else 2
+            if not args.json:
+                print(_import_text(result))
+                return exit_code
         elif args.command == "backup":
             store.backup(args.destination)
             result = {"backup": str(args.destination.resolve())}
