@@ -29,7 +29,7 @@ Every feature earns its place, but two need reshaping and the order should chang
 
 **Proposed order.**
 
-1. P0a, slimmed (0.4)
+1. P0a, slimmed (0.4). Built on branch claude/project-thread-kyip3e, not yet merged.
 2. F6 MCP access, read-only (0.5)
 3. Onboarding: reading queue, GitHub stars and BibTeX import (0.6)
 4. P1 change inbox (0.7)
