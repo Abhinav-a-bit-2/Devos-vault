@@ -56,6 +56,10 @@ devos reviews resolve REVIEW_ID --keep-separate --reason "Name was reused"
 devos export --output vault.json
 devos export --include-raw --output vault-with-snapshots.json
 devos backup vault-backup.sqlite3
+devos watch ENTITY_ID --every 7d   # opt-in scheduled refresh
+devos refresh --due                 # for cron or Task Scheduler
+devos changes --unread
+devos changes show CHANGE_ID
 devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 ```
 
@@ -66,6 +70,10 @@ Exports and backups never overwrite a destination. The JSON export is versioned,
 ## Reading queue and imports
 
 `devos queue` shows what you are reading and what to read next; `devos queue set ID to_read` adds an item. `devos import github-stars USER` and `devos import bibtex FILE` (needs `pip install "devos-vault[bibtex]"`) bring in an existing library as normal import jobs; add `--queue` to queue what they import. The web app has a Reading queue page and an "Import a library" option. See [docs/onboarding.md](docs/onboarding.md).
+
+## Change inbox
+
+Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos re-checks it on a schedule while `devos serve` runs, or whenever you call `devos refresh --due` from cron or Task Scheduler. Meaningful changes, such as a new license, an edited README, or a removed paper link, appear in the **Inbox** and in `devos changes` with the old and new evidence and the downstream items they affect. Star and download counts are ignored. See [docs/changes.md](docs/changes.md).
 
 ## Agent access (MCP)
 

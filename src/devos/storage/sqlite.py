@@ -14,9 +14,9 @@ from typing import Any, Iterator
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError, canonical, uid, utcnow
 
 APPLICATION_ID = 0x44564F53
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 # Each step upgrades the vault from the previous version. 001 is the base schema.
-MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql"}
+MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql", 4: "004_change_inbox.sql"}
 
 
 def _migration(name: str) -> str:
@@ -184,14 +184,17 @@ class SQLiteStore:
         return row
 
     def create_job(self, inputs: list[str], *, mode: str, config: dict[str, Any]) -> str:
-        job_id, now = uid(), utcnow()
         with self.transaction():
-            self.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?)",
-                         (job_id, mode, canonical(config), "pending", now, now))
-            for value in dict.fromkeys(inputs):
-                self.execute("INSERT INTO job_targets(id,job_id,input,state) VALUES (?,?,?,'pending')",
-                             (uid(), job_id, value))
-            self.event(job_id, None, "pending")
+            return self.insert_job(inputs, mode=mode, config=config)
+
+    def insert_job(self, inputs: list[str], *, mode: str, config: dict[str, Any]) -> str:
+        """Write a pending job and its targets. Callers own the transaction."""
+        job_id, now = uid(), utcnow()
+        self.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?)", (job_id, mode, canonical(config), "pending", now, now))
+        for value in dict.fromkeys(inputs):
+            self.execute("INSERT INTO job_targets(id,job_id,input,state) VALUES (?,?,?,'pending')",
+                         (uid(), job_id, value))
+        self.event(job_id, None, "pending")
         return job_id
 
     def event(self, job_id: str, target_id: str | None, status: str, **payload: Any) -> None:
@@ -443,6 +446,48 @@ class SQLiteStore:
                 latest[row["input"]] = {"input": row["input"], "at": row["updated_at"],
                                         **json.loads(row["result_json"] or "{}")}
         return list(latest.values())
+
+    # Change inbox (changes.py, watches.py).
+
+    def scope_claims(self, source_id: str, producer: str, scope: str, entity_id: str) -> list[dict[str, Any]]:
+        """Active extracted claims one source scope holds about an entity and its outgoing links."""
+        rows = self.all(
+            "SELECT c.id,c.entity_id,c.edge_id,c.predicate,c.value_json,e.relation_key,e.object_id,e.qualifiers_json "
+            "FROM claims c LEFT JOIN edges e ON e.id=c.edge_id WHERE c.source_id=? AND c.producer_key=? AND c.scope=? "
+            "AND c.state='active' AND c.origin='extracted' AND (c.entity_id=? OR e.subject_id=?) ORDER BY c.id",
+            (source_id, producer, scope, entity_id, entity_id))
+        for row in rows:
+            row["value"] = json.loads(row.pop("value_json"))
+            row["qualifiers"] = json.loads(row.pop("qualifiers_json") or "null")
+        return rows
+
+    def record_change(self, event: dict[str, Any]) -> str:
+        """Insert one change event. Callers own the transaction."""
+        change_id = uid()
+        self.execute("INSERT INTO change_events (id,entity_id,edge_id,predicate,kind,old_claim_id,new_claim_id,source_id,"
+                     "attempt_id,detected_at,significance,state,detail_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,'unread',?)",
+                     (change_id, event["entity_id"], event.get("edge_id"), event["predicate"], event["kind"],
+                      event.get("old_claim_id"), event.get("new_claim_id"), event["source_id"], event["attempt_id"],
+                      utcnow(), event["significance"], canonical(event.get("detail", {}))))
+        return change_id
+
+    def due_watches(self, now: float, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Enabled watches that are due and not already waiting on an unfinished refresh job."""
+        return self.all(
+            "SELECT w.* FROM watches w JOIN entities e ON e.id=w.entity_id WHERE w.enabled=1 AND w.next_due_at<=? "
+            "AND e.merged_into_id IS NULL AND (w.last_job_id IS NULL OR w.last_job_id NOT IN "
+            "(SELECT id FROM jobs WHERE state IN ('pending','running','retry_wait'))) "
+            "ORDER BY w.next_due_at,w.entity_id LIMIT ?", (now, limit))
+
+    def refresh_sources(self, entity_ids: list[str]) -> list[dict[str, Any]]:
+        """Provider resources whose metadata scope produced these entities, newest first."""
+        if not entity_ids:
+            return []
+        marks = ",".join("?" for _ in entity_ids)
+        return self.all(
+            "SELECT r.adapter_key,r.resource_key,max(c.last_seen_at) AS seen FROM claims c JOIN sources r ON r.id=c.source_id "
+            f"WHERE c.entity_id IN ({marks}) AND c.origin='extracted' AND c.scope LIKE '%.metadata' "
+            "GROUP BY r.adapter_key,r.resource_key ORDER BY seen DESC,r.resource_key LIMIT 10", tuple(entity_ids))
 
     def backup(self, destination: Path) -> None:
         if destination.resolve() == self.path:

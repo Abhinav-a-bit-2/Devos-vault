@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devos import __version__
+from devos.changes import ChangeService
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
 from devos.jobs import JobRunner
 from devos.ports import Transport
@@ -25,6 +26,7 @@ from devos.queue import ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
 from devos.storage import SQLiteStore
+from devos.watches import WatchService
 
 
 class InputModel(BaseModel):
@@ -144,6 +146,96 @@ class ImportResult(BaseModel):
     existing: list[dict[str, str]]
 
 
+ChangeState = Literal["unread", "seen", "dismissed"]
+
+
+class ChangeEntity(BaseModel):
+    id: str
+    type_key: str
+    name: str
+    canonical_url: str | None = None
+
+
+class ChangeItem(BaseModel):
+    id: str
+    entity: ChangeEntity
+    edge_id: str | None = None
+    predicate: str
+    kind: Literal["added", "removed", "changed"]
+    significance: Literal["major", "minor"]
+    state: ChangeState
+    detected_at: str
+    summary: str
+    old_claim_id: str | None = None
+    new_claim_id: str | None = None
+    detail: dict[str, Any]
+    other: ChangeEntity | None = None
+
+
+class ChangeCounts(BaseModel):
+    unread: int
+    unread_major: int
+
+
+class ChangePage(BaseModel):
+    items: list[ChangeItem]
+    total: int
+    limit: int
+    offset: int
+    counts: ChangeCounts
+
+
+class ChangeClaim(BaseModel):
+    id: str
+    value: Any = None
+    origin: str
+    state: str
+    source_url: str | None = None
+    observed_at: str | None = None
+    retrieved_at: str | None = None
+    locator: Any = None
+    snapshot_id: str | None = None
+
+
+class AffectedItem(ChangeEntity):
+    depth: int
+
+
+class ChangeDetail(ChangeItem):
+    old: ChangeClaim | None = None
+    new: ChangeClaim | None = None
+    diff: list[str] = Field(default_factory=list)
+    diff_truncated: bool = False
+    affected: list[AffectedItem]
+    affected_truncated: bool
+
+
+class ChangeStateInput(InputModel):
+    state: ChangeState
+
+
+class ChangesUpdated(BaseModel):
+    updated: int
+    state: ChangeState
+    counts: ChangeCounts
+
+
+class WatchInput(InputModel):
+    watched: bool
+    interval_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class WatchStatus(BaseModel):
+    entity_id: str
+    watched: bool
+    refreshable: bool
+    interval_seconds: int
+    next_due_at: str | None = None
+    last_job_id: str | None = None
+    last_job_state: str | None = None
+    last_checked_at: str | None = None
+
+
 class IngestInput(InputModel):
     inputs: list[str] = Field(min_length=1, max_length=100)
     adapter: str | None = None
@@ -220,6 +312,8 @@ class Overview(BaseModel):
     active_jobs: int
     reviews: int
     queue: int = 0
+    changes: int = 0
+    watches: int = 0
     by_type: dict[str, int]
 
 
@@ -414,6 +508,42 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
     @app.delete("/api/queue/{entity_id}", operation_id="remove_from_queue", response_model=QueueItem)
     def remove_from_queue(entity_id: str):
         return with_vault(lambda service: ReadingQueue(service.store).remove(entity_id))
+
+    @app.get("/api/changes", operation_id="changes", response_model=ChangePage)
+    def changes(state: list[ChangeState] = Query(default=["unread", "seen"]),
+                significance: Literal["major", "minor"] | None = None, entity: str | None = None,
+                limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+        return with_vault(lambda service: ChangeService(service.store).list_changes(
+            states=tuple(dict.fromkeys(state)), significance=significance, entity_id=entity, limit=limit, offset=offset))
+
+    @app.get("/api/changes/{change_id}", operation_id="change", response_model=ChangeDetail)
+    def change(change_id: str, mark_seen: bool = False):
+        return with_vault(lambda service: ChangeService(service.store).show(change_id, mark_seen=mark_seen))
+
+    @app.post("/api/changes/{change_id}/state", operation_id="set_change_state", response_model=ChangesUpdated)
+    def set_change_state(change_id: str, body: ChangeStateInput):
+        return with_vault(lambda service: ChangeService(service.store).set_state([change_id], body.state))
+
+    @app.post("/api/changes/mark-all-seen", operation_id="mark_all_changes_seen", response_model=ChangesUpdated)
+    def mark_all_changes_seen():
+        return with_vault(lambda service: ChangeService(service.store).mark_all_seen())
+
+    @app.get("/api/entities/{entity_id}/watch", operation_id="watch_status", response_model=WatchStatus)
+    def watch_status(entity_id: str):
+        return with_vault(lambda service: WatchService(service.store).get(entity_id))
+
+    @app.put("/api/entities/{entity_id}/watch", operation_id="set_watch", response_model=WatchStatus)
+    def set_watch(entity_id: str, body: WatchInput):
+        def apply(service: VaultService) -> dict[str, Any]:
+            watches = WatchService(service.store)
+            if body.watched:
+                return watches.watch(entity_id, interval=body.interval_days * 86400 if body.interval_days else None)
+            if watches.get(entity_id)["watched"]:
+                return watches.unwatch(entity_id)
+            return watches.get(entity_id)
+        result = with_vault(apply)
+        runner.wake()
+        return result
 
     def run_import(operation: Callable[[ImportService], dict[str, Any]]) -> dict[str, Any]:
         store = SQLiteStore(path)

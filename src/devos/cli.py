@@ -12,12 +12,14 @@ from typing import Any
 
 from devos import __version__
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
+from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.imports import ImportService
 from devos.queue import PRIORITIES, QUEUEABLE, STATES, ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
 from devos.storage import SQLiteStore
 from devos.storage.sqlite import SCHEMA_VERSION
+from devos.watches import WatchService, parse_interval
 
 
 def parser() -> argparse.ArgumentParser:
@@ -119,6 +121,30 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--priority", choices=PRIORITIES)
         cmd.add_argument("--offline", action="store_true", help="Use retained snapshots only")
         cmd.add_argument("--no-run", action="store_true", help="Only create the job; run it later with jobs resume")
+    watch = commands.add_parser("watch", help="Re-check items for changes on a schedule; no IDs lists watches")
+    watch.add_argument("ids", nargs="*", metavar="ID")
+    watch.add_argument("--every", help="Interval such as 1d, 7d, or 2w (default: weekly; papers monthly)")
+    unwatch = commands.add_parser("unwatch", help="Stop re-checking items")
+    unwatch.add_argument("ids", nargs="+", metavar="ID")
+    refresh = commands.add_parser("refresh", help="Re-fetch items now, or every watch that is due")
+    refresh.add_argument("ids", nargs="*", metavar="ID")
+    refresh.add_argument("--due", action="store_true", help="Refresh due watches (for cron or Task Scheduler)")
+    refresh.add_argument("--no-run", action="store_true", help="Only create the jobs; run them with jobs resume")
+    changes = commands.add_parser("changes", help="What changed in the sources you rely on")
+    change_commands = changes.add_subparsers(dest="change_command")
+    change_list = change_commands.add_parser("list", help="List changes (default: unread and seen)")
+    for cmd in (changes, change_list):
+        cmd.add_argument("--unread", action="store_true", default=argparse.SUPPRESS, help="Only unread changes")
+        cmd.add_argument("--all", action="store_true", default=argparse.SUPPRESS, help="Include dismissed changes")
+        cmd.add_argument("--major", action="store_true", default=argparse.SUPPRESS, help="Only major changes")
+        cmd.add_argument("--entity", default=argparse.SUPPRESS, metavar="ID", help="Only changes to this item")
+        cmd.add_argument("--limit", type=int, default=argparse.SUPPRESS)
+    change_show = change_commands.add_parser("show", help="Old and new evidence, diff, and affected items; marks it seen")
+    change_show.add_argument("id")
+    change_mark = change_commands.add_parser("mark", help="Mark changes unread, seen, or dismissed")
+    change_mark.add_argument("ids", nargs="*", metavar="ID")
+    change_mark.add_argument("--as", dest="state", choices=CHANGE_STATES, default="seen")
+    change_mark.add_argument("--all", action="store_true", help="Mark every unread change seen")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -179,6 +205,47 @@ def _import_text(result: dict[str, Any]) -> str:
     elif result["job_id"]:
         lines.append(f"Job {result['job_id']} created; run it with: devos jobs resume {result['job_id']}")
     return "\n".join(lines)
+
+
+def _changes_text(result: dict[str, Any]) -> str:
+    counts = result["counts"]
+    lines = [f"{counts['unread']} unread ({counts['unread_major']} major)"]
+    if not result["items"]:
+        lines.append("No changes. Watch items with: devos watch ID")
+    for item in result["items"]:
+        mark = "●" if item["state"] == "unread" else " "
+        lines.append(f"{mark} {item['detected_at'][:10]} {item['significance']:<5} {item['id']}  "
+                     f"{item['entity']['name']}: {item['summary']}")
+    if result["total"] > len(result["items"]):
+        lines.append(f"… {result['total'] - len(result['items'])} more; use --limit")
+    return "\n".join(lines)
+
+
+def _change_text(event: dict[str, Any]) -> str:
+    lines = [f"{event['entity']['name']}: {event['summary']}",
+             f"{event['significance']} · {event['kind']} · detected {event['detected_at']} · {event['id']}"]
+    for label in ("old", "new"):
+        claim = event.get(label)
+        if claim:
+            value = claim["value"]
+            shown = value if isinstance(value, str) and len(value) <= 200 else json.dumps(value, ensure_ascii=False)[:200]
+            lines.append(f"{label}: {shown}")
+            lines.append(f"     from {claim['source_url']} observed {claim['observed_at']} (claim {claim['id']})")
+    for change in event["detail"].get("keys", []):
+        lines.append(f"  {change['key']}: {json.dumps(change['old'])} -> {json.dumps(change['new'])}")
+    if event.get("diff"):
+        lines.extend(event["diff"])
+        if event.get("diff_truncated"):
+            lines.append("… diff truncated")
+    affected = event["affected"]
+    lines.append(f"Affected downstream: {len(affected)}" if affected else "Affected downstream: none saved")
+    lines.extend(f"  {node['depth']} step(s): [{node['type_key']}] {node['name']}" for node in affected)
+    return "\n".join(lines)
+
+
+def _job_text(job: dict[str, Any]) -> str:
+    changes = sum(int((target.get("result") or {}).get("changes", 0)) for target in job["targets"])
+    return f"Job {job['id']}: {job['state']}, {changes} change(s) found"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -298,6 +365,57 @@ def main(argv: list[str] | None = None) -> int:
             if not args.json:
                 print(_import_text(result))
                 return exit_code
+        elif args.command == "watch":
+            watches = WatchService(store)
+            if not args.ids:
+                if args.every:
+                    raise DevosError("invalid_input", "Name the items to watch.")
+                result = watches.list_watches()
+                if not args.json:
+                    print("\n".join(f"{row['next_due_at']}  every {row['interval_seconds'] // 86400}d  {row['entity_id']}  "
+                                    f"[{row['type_key']}] {row['name']}" for row in result) or "Nothing is watched.")
+                    return 0
+            else:
+                interval = parse_interval(args.every) if args.every else None
+                result = [watches.watch(entity_id, interval=interval) for entity_id in args.ids]
+        elif args.command == "unwatch":
+            result = [WatchService(store).unwatch(entity_id) for entity_id in args.ids]
+        elif args.command == "refresh":
+            if args.due == bool(args.ids):
+                raise DevosError("invalid_input", "Name items to refresh, or use --due (not both).")
+            job_ids = WatchService(store).enqueue_due() if args.due else WatchService(store).refresh(args.ids)
+            result = {"job_ids": job_ids}
+            if not args.no_run:
+                ingest = IngestService(store)
+                result["jobs"] = [ingest.resume(job_id) for job_id in job_ids]
+                exit_code = 0 if all(job["state"] == "complete" for job in result["jobs"]) else 2
+            if not args.json:
+                if not job_ids:
+                    print("Nothing is due.")
+                for job in result.get("jobs", []):
+                    print(_job_text(job))
+                if args.no_run:
+                    print("\n".join(f"Job {job_id} created; run it with: devos jobs resume {job_id}" for job_id in job_ids))
+                return exit_code
+        elif args.command == "changes":
+            inbox = ChangeService(store)
+            if args.change_command == "show":
+                result = inbox.show(args.id, mark_seen=True)
+                if not args.json:
+                    print(_change_text(result))
+                    return 0
+            elif args.change_command == "mark":
+                if args.all == bool(args.ids):
+                    raise DevosError("invalid_input", "Name changes to mark, or use --all (not both).")
+                result = inbox.mark_all_seen() if args.all else inbox.set_state(args.ids, args.state)
+            else:
+                states = ("unread",) if getattr(args, "unread", False) else CHANGE_STATES if getattr(args, "all", False) \
+                    else ("unread", "seen")
+                result = inbox.list_changes(states=states, significance="major" if getattr(args, "major", False) else None,
+                                      entity_id=getattr(args, "entity", None), limit=getattr(args, "limit", 50))
+                if not args.json:
+                    print(_changes_text(result))
+                    return 0
         elif args.command == "backup":
             store.backup(args.destination)
             result = {"backup": str(args.destination.resolve())}

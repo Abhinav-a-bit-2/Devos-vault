@@ -14,6 +14,11 @@ export type QueuePage = components['schemas']['QueuePage'];
 export type QueueState = components['schemas']['QueueInput']['state'];
 export type Priority = NonNullable<components['schemas']['QueueInput']['priority']>;
 export type ImportResult = components['schemas']['ImportResult'];
+export type ChangeItem = components['schemas']['ChangeItem'];
+export type ChangePage = components['schemas']['ChangePage'];
+export type ChangeDetail = components['schemas']['ChangeDetail'];
+export type ChangeState = components['schemas']['ChangeStateInput']['state'];
+export type WatchStatus = components['schemas']['WatchStatus'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -46,5 +51,11 @@ export const api = {
   removeFromQueue: (id: string) => request<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, 'DELETE', {}),
   importStars: (body: components['schemas']['StarsImport']) => request<ImportResult>(endpoint('/api/imports/github-stars'), 'POST', body),
   importBibtex: (body: components['schemas']['BibtexImport']) => request<ImportResult>(endpoint('/api/imports/bibtex'), 'POST', body),
+  changes: (states: ChangeState[], major = false) => request<ChangePage>(`${endpoint('/api/changes')}?limit=200&${states.map(state => `state=${state}`).join('&')}${major ? '&significance=major' : ''}`),
+  change: (id: string, markSeen = false) => request<ChangeDetail>(`/api/changes/${encodeURIComponent(id)}?mark_seen=${markSeen}`),
+  setChangeState: (id: string, state: ChangeState) => request<components['schemas']['ChangesUpdated']>(`/api/changes/${encodeURIComponent(id)}/state`, 'POST', { state }),
+  markAllChangesSeen: () => request<components['schemas']['ChangesUpdated']>(endpoint('/api/changes/mark-all-seen'), 'POST', {}),
+  watch: (id: string) => request<WatchStatus>(`/api/entities/${encodeURIComponent(id)}/watch`),
+  setWatch: (id: string, body: components['schemas']['WatchInput']) => request<WatchStatus>(`/api/entities/${encodeURIComponent(id)}/watch`, 'PUT', body),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

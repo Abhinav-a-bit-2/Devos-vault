@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from devos import __version__
+from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.core import RELATIONS, DevosError, utcnow
 from devos.ports import Storage
 from devos.queue import STATES, ReadingQueue
@@ -196,6 +197,36 @@ class AgentReader:
         return self._envelope(facts=facts, conflicts=self._conflicts({item["id"] for item in items}), missing=[],
                               items=items, counts=result["counts"], total=result["total"],
                               truncated=result["truncated"], state=state)
+
+    def list_changes(self, *, state: str = "unread", significance: str | None = None,
+                     entity_id: str | None = None, limit: int = 20) -> dict[str, Any]:
+        _check_range("limit", limit, 1, 100)
+        if state not in {"active", "all", *CHANGE_STATES}:
+            raise DevosError("invalid_input", "state must be unread, seen, dismissed, active, or all.")
+        states = ("unread", "seen") if state == "active" else CHANGE_STATES if state == "all" else (state,)
+        result = ChangeService(self.store).list_changes(states=states, significance=significance, entity_id=entity_id,
+                                                limit=limit)
+        facts: list[dict[str, Any]] = []
+        changes = []
+        for item in result["items"]:
+            for role in ("old", "new"):
+                claim_id = item[f"{role}_claim_id"]
+                for claim in self.store.claims_with_provenance(claim_id=claim_id, state=None) if claim_id else []:
+                    fact = self._fact(claim, set(), text_offset=0, text_limit=SHORT_TEXT_LIMIT)
+                    fact.pop("selected")
+                    fact.update(change_id=item["id"], role=role, entity_id=item["entity"]["id"])
+                    if item["edge_id"]:
+                        fact.update(predicate=item["predicate"], edge_id=claim["edge_id"])
+                    facts.append(fact)
+            changes.append({"change_id": item["id"], "entity": self._brief(item["entity"]["id"]),
+                            "summary": item["summary"], "predicate": item["predicate"], "kind": item["kind"],
+                            "significance": item["significance"], "state": item["state"],
+                            "detected_at": item["detected_at"], "old_claim_id": item["old_claim_id"],
+                            "new_claim_id": item["new_claim_id"], "detail": item["detail"],
+                            "other": self._brief(item["other"]["id"]) if item["other"] else None})
+        return self._envelope(facts=facts, conflicts=self._conflicts({c["entity"]["id"] for c in changes}),
+                              missing=[], changes=changes, total=result["total"], counts=result["counts"],
+                              truncated=result["total"] > len(changes), state=state)
 
     # Envelope parts
 
@@ -379,6 +410,19 @@ def create_server(vault_path: str | Path) -> MCPServer:
         Changing a status is a human action in devos.
         """
         return _reader_call(path, lambda r: r.reading_queue(state=state, limit=limit))
+
+    @server.tool(annotations=read_only)
+    def list_changes(state: str = "unread", significance: str | None = None, entity_id: str | None = None,
+                     limit: int = 20) -> dict[str, Any]:
+        """What changed in the sources behind saved items since they were last checked: a new
+        license, an edited README, a removed paper link, a new base model. Newest first. Each change
+        has a summary, significance (major or minor), and the old and new claims as facts (role old
+        or new) with their sources. state is unread (default), seen, dismissed, active (unread and
+        seen), or all. entity_id limits it to one item. Use it to answer "did anything I rely on
+        change?". Reading here does not mark changes seen; triage is a human action in devos.
+        """
+        return _reader_call(path, lambda r: r.list_changes(state=state, significance=significance,
+                                                           entity_id=entity_id, limit=limit))
 
     @server.resource("devos://entity/{entity_id}", mime_type="application/json",
                      description="An entity with its facts, conflicts, and missing data, as get_entity returns it.")

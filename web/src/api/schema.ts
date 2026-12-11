@@ -314,6 +314,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Changes */
+        get: operations["changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/changes/{change_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Change */
+        get: operations["change"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/changes/{change_id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Change State */
+        post: operations["set_change_state"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/changes/mark-all-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark All Changes Seen */
+        post: operations["mark_all_changes_seen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/entities/{entity_id}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Watch Status */
+        get: operations["watch_status"];
+        /** Set Watch */
+        put: operations["set_watch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/github-stars": {
         parameters: {
             query?: never;
@@ -352,6 +438,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AffectedItem */
+        AffectedItem: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name: string;
+            /** Canonical Url */
+            canonical_url?: string | null;
+            /** Depth */
+            depth: number;
+        };
         /** BibtexImport */
         BibtexImport: {
             /** Text */
@@ -370,6 +469,165 @@ export interface components {
             queue?: ("to_read" | "reading" | "done") | null;
             /** Priority */
             priority?: ("high" | "normal" | "low") | null;
+        };
+        /** ChangeClaim */
+        ChangeClaim: {
+            /** Id */
+            id: string;
+            /** Value */
+            value?: unknown;
+            /** Origin */
+            origin: string;
+            /** State */
+            state: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Retrieved At */
+            retrieved_at?: string | null;
+            /** Locator */
+            locator?: unknown;
+            /** Snapshot Id */
+            snapshot_id?: string | null;
+        };
+        /** ChangeCounts */
+        ChangeCounts: {
+            /** Unread */
+            unread: number;
+            /** Unread Major */
+            unread_major: number;
+        };
+        /** ChangeDetail */
+        ChangeDetail: {
+            /** Id */
+            id: string;
+            entity: components["schemas"]["ChangeEntity"];
+            /** Edge Id */
+            edge_id?: string | null;
+            /** Predicate */
+            predicate: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "added" | "removed" | "changed";
+            /**
+             * Significance
+             * @enum {string}
+             */
+            significance: "major" | "minor";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unread" | "seen" | "dismissed";
+            /** Detected At */
+            detected_at: string;
+            /** Summary */
+            summary: string;
+            /** Old Claim Id */
+            old_claim_id?: string | null;
+            /** New Claim Id */
+            new_claim_id?: string | null;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            other?: components["schemas"]["ChangeEntity"] | null;
+            old?: components["schemas"]["ChangeClaim"] | null;
+            new?: components["schemas"]["ChangeClaim"] | null;
+            /** Diff */
+            diff?: string[];
+            /**
+             * Diff Truncated
+             * @default false
+             */
+            diff_truncated: boolean;
+            /** Affected */
+            affected: components["schemas"]["AffectedItem"][];
+            /** Affected Truncated */
+            affected_truncated: boolean;
+        };
+        /** ChangeEntity */
+        ChangeEntity: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name: string;
+            /** Canonical Url */
+            canonical_url?: string | null;
+        };
+        /** ChangeItem */
+        ChangeItem: {
+            /** Id */
+            id: string;
+            entity: components["schemas"]["ChangeEntity"];
+            /** Edge Id */
+            edge_id?: string | null;
+            /** Predicate */
+            predicate: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "added" | "removed" | "changed";
+            /**
+             * Significance
+             * @enum {string}
+             */
+            significance: "major" | "minor";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unread" | "seen" | "dismissed";
+            /** Detected At */
+            detected_at: string;
+            /** Summary */
+            summary: string;
+            /** Old Claim Id */
+            old_claim_id?: string | null;
+            /** New Claim Id */
+            new_claim_id?: string | null;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            other?: components["schemas"]["ChangeEntity"] | null;
+        };
+        /** ChangePage */
+        ChangePage: {
+            /** Items */
+            items: components["schemas"]["ChangeItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            counts: components["schemas"]["ChangeCounts"];
+        };
+        /** ChangeStateInput */
+        ChangeStateInput: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unread" | "seen" | "dismissed";
+        };
+        /** ChangesUpdated */
+        ChangesUpdated: {
+            /** Updated */
+            updated: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unread" | "seen" | "dismissed";
+            counts: components["schemas"]["ChangeCounts"];
         };
         /** EntityDetail */
         EntityDetail: {
@@ -617,6 +875,16 @@ export interface components {
              * @default 0
              */
             queue: number;
+            /**
+             * Changes
+             * @default 0
+             */
+            changes: number;
+            /**
+             * Watches
+             * @default 0
+             */
+            watches: number;
             /** By Type */
             by_type: {
                 [key: string]: number;
@@ -802,6 +1070,32 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WatchInput */
+        WatchInput: {
+            /** Watched */
+            watched: boolean;
+            /** Interval Days */
+            interval_days?: number | null;
+        };
+        /** WatchStatus */
+        WatchStatus: {
+            /** Entity Id */
+            entity_id: string;
+            /** Watched */
+            watched: boolean;
+            /** Refreshable */
+            refreshable: boolean;
+            /** Interval Seconds */
+            interval_seconds: number;
+            /** Next Due At */
+            next_due_at?: string | null;
+            /** Last Job Id */
+            last_job_id?: string | null;
+            /** Last Job State */
+            last_job_state?: string | null;
+            /** Last Checked At */
+            last_checked_at?: string | null;
         };
     };
     responses: never;
@@ -1481,6 +1775,195 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    changes: {
+        parameters: {
+            query?: {
+                state?: ("unread" | "seen" | "dismissed")[];
+                significance?: ("major" | "minor") | null;
+                entity?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: {
+                mark_seen?: boolean;
+            };
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_change_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeStateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangesUpdated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_all_changes_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangesUpdated"];
+                };
+            };
+        };
+    };
+    watch_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_watch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchStatus"];
                 };
             };
             /** @description Validation Error */
