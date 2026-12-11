@@ -74,6 +74,7 @@ Every tool returns the same envelope, plus tool-specific keys:
 | `paper_trail(paper_id, depth=3, limit=50)` | From a paper to its implementations, models, and datasets. Hop-1 items carry `label` (confirmed, author_linked, mentioned) and `reason`; later hops carry `via`. Link claims are facts; `missing` lists gaps. See [navigator.md](navigator.md). |
 | `get_decision(decision_id)` | A decision record: title, context, why, chosen and rejected items, and its evidence. Each evidence claim is a fact with `evidence_role` (supports or against) and `pin` (pinned, or current when the source changed since). `flags` say why it needs review. See [decisions.md](decisions.md). |
 | `decisions_for(entity_id, include_retired=false)` | Decisions that chose, rejected, or cite evidence about an item (`involvement`), needing review first. |
+| `describe_report(report_id)` | A pinned reproducibility report: each item with its role, `status` (pinned, newer, missing, unversioned), pinned revision, newest revision seen, and how to fetch that exact version. Revision claims are facts with provenance; items without a pinned version are listed under `missing`. See [reports.md](reports.md). |
 | `reading_queue(state="active", limit=20)` | The reading queue: reading, then to read by priority and age, with when each status was set. `state` is active, to_read, reading, done, or all. Each item's status claim is a fact. |
 
 The resource `devos://entity/{id}` returns the same JSON as `get_entity`.

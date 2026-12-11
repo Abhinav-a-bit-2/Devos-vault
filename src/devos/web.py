@@ -20,6 +20,7 @@ from devos import __version__
 from devos.changes import ChangeService
 from devos.core import ENTITY_TYPES, MANUAL_ADD_TYPES, RELATIONS, DevosError
 from devos.decisions import DecisionService
+from devos.reports import ReportService
 from devos.jobs import JobRunner
 from devos.ports import Transport
 from devos.imports import ImportService
@@ -555,6 +556,99 @@ class DecisionDetail(DecisionSummary):
     flags: list[DecisionFlag]
 
 
+class ReportInput(InputModel):
+    title: str = Field(min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=10000)
+
+
+class ReportItemsInput(InputModel):
+    entity_ids: list[str] = Field(min_length=1, max_length=200)
+    revision: str | None = Field(default=None, max_length=200)
+
+
+class ReportPinInput(InputModel):
+    revision: str | None = Field(default=None, max_length=200)
+    offline: bool = False
+
+
+ReportStatus = Literal["pinned", "newer", "missing", "unversioned"]
+
+
+class ReportRevision(BaseModel):
+    kind: str
+    id: str
+    ref: str | None = None
+    date: str | None = None
+    source: Literal["observed", "explicit"] | None = None
+    verified: bool = True
+    observed_at: str | None = None
+
+
+class ReportFetch(BaseModel):
+    kind: Literal["command", "link"]
+    value: str
+
+
+class ReportItem(BaseModel):
+    entity: ChangeEntity
+    role: Literal["paper", "code", "model", "dataset", "note", "decision"]
+    status: ReportStatus
+    missing_reason: Literal["not_pinned", "not_seen", "not_imported", "manual"] | None = None
+    revision: ReportRevision | None = None
+    latest: ReportRevision | None = None
+    pinned_at: str | None = None
+    fetch: ReportFetch | None = None
+
+
+class ReportCounts(BaseModel):
+    items: int
+    pinned: int
+    newer: int
+    missing: int
+    unversioned: int
+
+
+class ReportExportRecord(BaseModel):
+    id: str
+    collection_id: str
+    created_at: str
+    json_sha256: str
+    markdown_sha256: str
+    item_count: int
+    missing_count: int
+
+
+class ReportSummary(BaseModel):
+    id: str
+    title: str
+    description: str
+    updated_at: str
+    counts: ReportCounts
+    last_export_at: str | None = None
+
+
+class ReportDetail(BaseModel):
+    id: str
+    title: str
+    description: str
+    redirected_from: str | None = None
+    items: list[ReportItem]
+    counts: ReportCounts
+    exports: list[ReportExportRecord]
+
+
+class ReportExport(BaseModel):
+    export: ReportExportRecord
+    markdown: str
+    json_text: str
+
+
+class ReportRefresh(BaseModel):
+    report_id: str
+    entity_ids: list[str]
+    job_ids: list[str]
+
+
 class JobAccepted(BaseModel):
     id: str
     state: str
@@ -858,6 +952,49 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
              response_model=list[DecisionSummary])
     def entity_decisions(entity_id: str):
         return decisions(lambda service: service.decisions_for(entity_id))
+
+    def reports(operation: Callable[[ReportService], Any]) -> Any:
+        return with_vault(lambda service: operation(ReportService(service.store, transport=transport)))
+
+    @app.get("/api/reports", operation_id="reports", response_model=list[ReportSummary])
+    def list_reports():
+        return reports(lambda service: service.list_reports())
+
+    @app.post("/api/reports", operation_id="create_report", response_model=ReportDetail, status_code=201)
+    def create_report(body: ReportInput):
+        return reports(lambda service: service.create(body.title, description=body.description))
+
+    @app.get("/api/reports/{report_id}", operation_id="report", response_model=ReportDetail)
+    def report(report_id: str):
+        return reports(lambda service: service.show(report_id))
+
+    @app.put("/api/reports/{report_id}/items", operation_id="add_report_items", response_model=ReportDetail)
+    def add_report_items(report_id: str, body: ReportItemsInput):
+        return reports(lambda service: service.add(report_id, body.entity_ids, revision=body.revision))
+
+    @app.put("/api/reports/{report_id}/items/{entity_id}", operation_id="pin_report_item", response_model=ReportDetail)
+    def pin_report_item(report_id: str, entity_id: str, body: ReportPinInput):
+        return reports(lambda service: service.pin(report_id, entity_id, revision=body.revision, offline=body.offline))
+
+    @app.delete("/api/reports/{report_id}/items/{entity_id}", operation_id="remove_report_item",
+                response_model=ReportDetail)
+    def remove_report_item(report_id: str, entity_id: str):
+        return reports(lambda service: service.remove(report_id, entity_id))
+
+    @app.post("/api/reports/{report_id}/pin-observed", operation_id="pin_report_observed", response_model=ReportDetail)
+    def pin_report_observed(report_id: str):
+        return reports(lambda service: service.pin_observed(report_id))
+
+    @app.post("/api/reports/{report_id}/refresh", operation_id="refresh_report", response_model=ReportRefresh)
+    def refresh_report(report_id: str):
+        result = reports(lambda service: service.refresh_missing(report_id))
+        if result["job_ids"]:
+            runner.wake()
+        return result
+
+    @app.post("/api/reports/{report_id}/export", operation_id="export_report", response_model=ReportExport)
+    def export_report(report_id: str):
+        return reports(lambda service: service.export(report_id))
 
     def run_import(operation: Callable[[ImportService], dict[str, Any]]) -> dict[str, Any]:
         store = SQLiteStore(path)

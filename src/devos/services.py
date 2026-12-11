@@ -250,7 +250,7 @@ class VaultService:
     def export(self, *, include_raw: bool = False) -> dict[str, Any]:
         tables = ("entity_types", "relation_types", "entities", "identifiers", "edges", "claims", "claim_observations",
                   "sources", "snapshots", "review_items", "merge_events", "scope_heads", "watches", "change_events",
-                  "decision_evidence", "decision_state", "decision_flags")
+                  "decision_evidence", "decision_state", "decision_flags", "report_exports")
         # A consistent read snapshot; no write lock or half-exported target commits.
         self.store.execute("BEGIN")
         try:

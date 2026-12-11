@@ -31,8 +31,9 @@ Each refresh compares a source scope's active claims before and after, inside th
 - Only fresh, revalidated, or replayed scopes are compared. Offline or cached reads never produce changes, and a first import is not a change.
 - A scope that failed to fetch (for example a README that returned an error) is skipped, so it never produces "removed" events.
 - Volatile counters are ignored: `stargazers_count`, `forks_count`, `downloads`, `likes`, `lastModified`.
+- New revisions are ignored: a new GitHub commit, the Hugging Face revision `sha`, and the `revision` value. By Abhinav's choice they are not news by themselves; [pinned reports](reports.md) show them as "newer revision observed".
 - **Major:** name, description, license, archived, base model, datasets, pipeline tag, arXiv version, any added or removed link, and README or card edits touching at least 20 lines or 10% of the file.
-- **Minor:** everything else, such as topics, language, the Hugging Face revision `sha`, small README edits, and changed link details (for example a new version specifier on the same dependency).
+- **Minor:** everything else, such as topics, language, small README edits, and changed link details (for example a new version specifier on the same dependency).
 
 Text diffs are computed when you open a change; both versions stay in the claim history.
 

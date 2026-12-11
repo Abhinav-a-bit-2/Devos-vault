@@ -54,6 +54,10 @@ class HuggingFaceAdapter:
         facts = [Fact("name", raw["id"], scope, {"json_pointer": "/id"}),
                  Fact("canonical_url", canonical_ref.url, scope, {"json_pointer": "/id"}),
                  Fact("metadata", metadata, scope, {"json_pointer": "/"})]
+        if isinstance(raw.get("sha"), str) and raw["sha"]:
+            facts.append(Fact("revision", {"kind": "hf_revision", "id": raw["sha"], "ref": "main",
+                                           "date": raw.get("lastModified") if isinstance(raw.get("lastModified"), str) else None},
+                              scope, {"json_pointer": "/sha"}))
         description = raw.get("description") or card_data.get("description")
         if isinstance(description, str) and description.strip():
             facts.append(Fact("description", description.strip(), scope, {"json_pointer": "/description|cardData/description"}))

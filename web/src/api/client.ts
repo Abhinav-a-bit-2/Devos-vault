@@ -31,6 +31,12 @@ export type DecisionEvidence = components['schemas']['DecisionEvidence'];
 export type EvidenceOptions = components['schemas']['EvidenceOptions'];
 export type ClaimView = components['schemas']['ClaimView'];
 export type NewDecision = components['schemas']['DecisionInput'];
+export type ReportSummary = components['schemas']['ReportSummary'];
+export type ReportDetail = components['schemas']['ReportDetail'];
+export type ReportItem = components['schemas']['ReportItem'];
+export type ReportStatus = ReportItem['status'];
+export type ReportExport = components['schemas']['ReportExport'];
+export type ReportRefresh = components['schemas']['ReportRefresh'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -83,5 +89,14 @@ export const api = {
   removeEvidence: (id: string, claimId: string) => request<DecisionDetail>(`/api/decisions/${encodeURIComponent(id)}/evidence/${encodeURIComponent(claimId)}`, 'DELETE', {}),
   evidenceOptions: (id: string) => request<EvidenceOptions>(`/api/entities/${encodeURIComponent(id)}/evidence-options`),
   entityDecisions: (id: string) => request<DecisionSummary[]>(`/api/entities/${encodeURIComponent(id)}/decisions`),
+  reports: () => request<ReportSummary[]>(endpoint('/api/reports')),
+  report: (id: string) => request<ReportDetail>(`/api/reports/${encodeURIComponent(id)}`),
+  createReport: (body: components['schemas']['ReportInput']) => request<ReportDetail>(endpoint('/api/reports'), 'POST', body),
+  addReportItems: (id: string, entityIds: string[]) => request<ReportDetail>(`/api/reports/${encodeURIComponent(id)}/items`, 'PUT', { entity_ids: entityIds }),
+  pinReportItem: (id: string, entityId: string, revision: string | null = null) => request<ReportDetail>(`/api/reports/${encodeURIComponent(id)}/items/${encodeURIComponent(entityId)}`, 'PUT', { revision }),
+  removeReportItem: (id: string, entityId: string) => request<ReportDetail>(`/api/reports/${encodeURIComponent(id)}/items/${encodeURIComponent(entityId)}`, 'DELETE', {}),
+  pinReportObserved: (id: string) => request<ReportDetail>(`/api/reports/${encodeURIComponent(id)}/pin-observed`, 'POST', {}),
+  refreshReport: (id: string) => request<ReportRefresh>(`/api/reports/${encodeURIComponent(id)}/refresh`, 'POST', {}),
+  exportReport: (id: string) => request<ReportExport>(`/api/reports/${encodeURIComponent(id)}/export`, 'POST', {}),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

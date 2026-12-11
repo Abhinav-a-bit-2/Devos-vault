@@ -32,7 +32,9 @@ RELATIONS: dict[str, tuple[set[str], set[str]]] = {
     "decided_for": ({"decision"}, set(MANUAL_ADD_TYPES)),
     "decided_against": ({"decision"}, set(MANUAL_ADD_TYPES)),
 }
-PREDICATES = {"name", "description", "canonical_url", "readme", "body", "metadata"}
+# revision: the exact version a source showed when it was read (commit SHA, HF revision, arXiv version).
+# It describes an observation, not a new entity (docs/roadmap.md, F2).
+PREDICATES = {"name", "description", "canonical_url", "readme", "body", "metadata", "revision"}
 
 
 def utcnow() -> str:

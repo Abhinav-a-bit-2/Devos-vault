@@ -14,6 +14,7 @@ from devos import __version__
 from devos.core import MANUAL_ADD_TYPES, ENTITY_TYPES, RELATIONS, DevosError
 from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.decisions import STATUSES as DECISION_STATUSES, DecisionService
+from devos.reports import ReportService
 from devos.imports import ImportService
 from devos.navigator import NavigatorService
 from devos.queue import PRIORITIES, QUEUEABLE, STATES, ReadingQueue
@@ -202,6 +203,36 @@ def parser() -> argparse.ArgumentParser:
     option_action.add_argument("--remove", action="store_true")
     decision_claims = decision_commands.add_parser("claims", help="Claims of an item you can pin as evidence")
     decision_claims.add_argument("entity")
+    report = commands.add_parser("report", help="Pinned reproducibility reports: items held at exact versions")
+    report_commands = report.add_subparsers(dest="report_command")
+    report_commands.add_parser("list", help="List reports (default)")
+    report_new = report_commands.add_parser("new", help="Start a report")
+    report_new.add_argument("title")
+    report_new.add_argument("--description")
+    report_show = report_commands.add_parser("show", help="Items, pinned versions, and what is missing")
+    report_show.add_argument("id")
+    report_check = report_commands.add_parser("check", help="List items without a pinned version; exits 1 if any")
+    report_check.add_argument("id")
+    report_add = report_commands.add_parser("add", help="Add items, pinned to the newest version Devos has seen")
+    report_add.add_argument("id")
+    report_add.add_argument("items", nargs="+", metavar="ITEM")
+    report_pin = report_commands.add_parser("pin", help="Pin an item again, or to a named revision")
+    report_pin.add_argument("id")
+    report_pin.add_argument("item", nargs="?", help="Item to pin; omit with --all-seen")
+    report_pin.add_argument("--all-seen", action="store_true", help="Pin every unpinned item to the newest version seen")
+    for cmd in (report_add, report_pin):
+        cmd.add_argument("--revision", metavar="REV",
+                         help="Commit SHA, tag, or branch (GitHub), revision (Hugging Face), or version such as v2 (arXiv)")
+        cmd.add_argument("--offline", action="store_true", help="Check the revision against saved answers only")
+    report_remove = report_commands.add_parser("remove", help="Take an item out of a report (history is kept)")
+    report_remove.add_argument("id")
+    report_remove.add_argument("item")
+    report_refresh = report_commands.add_parser("refresh", help="Re-fetch items whose version Devos has not seen yet")
+    report_refresh.add_argument("id")
+    report_export = report_commands.add_parser("export", help="Write the report as Markdown (stdout by default) and JSON")
+    report_export.add_argument("id")
+    report_export.add_argument("--markdown", type=Path, metavar="PATH", help="Write Markdown to a new file")
+    report_export.add_argument("--json", dest="json_path", type=Path, metavar="PATH", help="Write JSON to a new file")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -375,6 +406,42 @@ def _claims_text(result: dict[str, Any]) -> str:
 
 
 LABEL_TEXT = {"confirmed": "confirmed", "author_linked": "author linked", "mentioned": "mentioned"}
+
+
+_REPORT_STATUS = {"pinned": "pinned", "newer": "NEWER SEEN", "missing": "MISSING", "unversioned": "no versions"}
+_MISSING_HINT = {"not_pinned": "pin it: devos report pin {report} {item}",
+                 "not_seen": "fetch its version: devos report refresh {report}",
+                 "not_imported": "import it from its URL first", "manual": "pin by hand: devos report pin {report} {item} --revision REV"}
+
+
+def _report_counts(counts: dict[str, int]) -> str:
+    return (f"{counts['items']} items: {counts['pinned']} pinned, {counts['newer']} newer seen, "
+            f"{counts['missing']} missing, {counts['unversioned']} without versions")
+
+
+def _reports_text(items: list[dict[str, Any]]) -> str:
+    if not items:
+        return 'No reports. Start one with: devos report new "Title"'
+    return "\n".join(f"{item['id']}  {item['title']}\n  {_report_counts(item['counts'])}" for item in items)
+
+
+def _report_text(report: dict[str, Any]) -> str:
+    lines = [f"{report['title']}  ({report['id']})", _report_counts(report["counts"])]
+    for item in report["items"]:
+        revision = item["revision"]
+        version = str(revision["id"])[:12] if revision else "-"
+        if revision and not revision.get("verified", True):
+            version += " (not checked)"
+        line = f"  [{_REPORT_STATUS[item['status']]}] {item['role']:<8} {item['entity']['name']}  {version}"
+        if item["status"] == "newer" and item["latest"]:
+            line += f"  (newest seen {str(item['latest']['id'])[:12]})"
+        lines.append(line)
+        if item["missing_reason"]:
+            hint = _MISSING_HINT[item["missing_reason"]].format(report=report["id"], item=item["entity"]["id"])
+            lines.append(f"      {hint}")
+    if not report["items"]:
+        lines.append(f"  empty. Add items with: devos report add {report['id']} ITEM")
+    return "\n".join(lines)
 
 
 def _trail_text(result: dict[str, Any]) -> str:
@@ -662,6 +729,66 @@ def main(argv: list[str] | None = None) -> int:
                     result = decided.show(args.id)
                 if not args.json:
                     print(_decision_text(result))
+                    return 0
+        elif args.command == "report":
+            reports = ReportService(store)
+            command = args.report_command
+            if command in {None, "list"}:
+                result = reports.list_reports()
+                if not args.json:
+                    print(_reports_text(result))
+                    return 0
+            elif command == "export":
+                exported = reports.export(args.id)
+                for target, text in ((args.markdown, exported["markdown"]), (args.json_path, exported["json_text"])):
+                    if target is not None:
+                        with open(target, "x", encoding="utf-8") as handle:  # never overwrite a file
+                            handle.write(text)
+                if args.markdown is None and args.json_path is None:
+                    print(exported["json_text"] if args.json else exported["markdown"], end="")
+                    return 0
+                result = {"export": exported["export"], "markdown": str(args.markdown) if args.markdown else None,
+                          "json": str(args.json_path) if args.json_path else None}
+            elif command == "refresh":
+                result = reports.refresh_missing(args.id)
+                ingest = IngestService(store)
+                result["jobs"] = [ingest.resume(job_id) for job_id in result["job_ids"]]
+                exit_code = 0 if all(job["state"] == "complete" for job in result["jobs"]) else 2
+                if not args.json:
+                    if not result["job_ids"]:
+                        print("Nothing to fetch: every item either has a version or has no source to ask.")
+                    for job in result["jobs"]:
+                        print(_job_text(job))
+                    print(_report_text(reports.show(args.id)))
+                    return exit_code
+            elif command == "check":
+                result = reports.check(args.id)
+                exit_code = 1 if result["missing"] else 0
+                if not args.json:
+                    print(f"{result['title']}: {_report_counts(result['counts'])}")
+                    for item in result["missing"]:
+                        print(f"  MISSING {item['entity']['name']} ({item['entity']['id']})")
+                    for item in result["newer"]:
+                        print(f"  newer seen: {item['entity']['name']} {str(item['latest']['id'])[:12]}")
+                    return exit_code
+            else:
+                if command == "new":
+                    result = reports.create(args.title, description=args.description)
+                elif command == "add":
+                    result = reports.add(args.id, args.items, revision=args.revision, offline=args.offline)
+                elif command == "pin":
+                    if args.all_seen == bool(args.item):
+                        raise DevosError("invalid_input", "Name one item to pin, or use --all-seen.")
+                    if args.all_seen and args.revision:
+                        raise DevosError("invalid_input", "--revision pins one item; it cannot go with --all-seen.")
+                    result = reports.pin_observed(args.id) if args.all_seen else \
+                        reports.pin(args.id, args.item, revision=args.revision, offline=args.offline)
+                elif command == "remove":
+                    result = reports.remove(args.id, args.item)
+                else:
+                    result = reports.show(args.id)
+                if not args.json:
+                    print(_report_text(result))
                     return 0
         elif args.command == "backup":
             store.backup(args.destination)

@@ -7,7 +7,8 @@ only when the scope had a head before, so a first import or a cached read never 
 
 Rules for v1 (docs/roadmap.md, P1):
 
-- Volatile metadata keys (stars, forks, downloads, likes, lastModified) are ignored.
+- Volatile metadata keys (stars, forks, downloads, likes, lastModified, the HF revision sha) and new
+  revisions (commit SHAs) are ignored; pinned reports show revision drift instead.
 - ``major``: name, description, license, archived, base model, datasets, pipeline tag, arXiv
   version, any added or removed link, and README or card edits above a size threshold.
 - ``minor``: every other change.
@@ -25,11 +26,15 @@ from devos.core import DevosError
 from devos.decisions import decision_links, flag as flag_decisions
 from devos.ports import Storage
 
-VOLATILE_KEYS = frozenset({"stargazers_count", "forks_count", "downloads", "likes", "lastModified"})
+# "sha" is the Hugging Face revision: like a new commit, it shows in pinned reports, not the inbox.
+VOLATILE_KEYS = frozenset({"stargazers_count", "forks_count", "downloads", "likes", "lastModified", "sha"})
 MAJOR_KEYS = frozenset({"license", "archived", "pipeline_tag", "version", "card_data.base_model",
                         "card_data.datasets", "card_data.license", "card_data.base_model_relation"})
 MAJOR_PREDICATES = frozenset({"name", "description"})
 TEXT_PREDICATES = frozenset({"readme", "body"})
+# A new commit or revision is not news by itself (Abhinav chose: reports only). Pinned reports show
+# "newer revision observed"; README and metadata edits still produce events.
+IGNORED_PREDICATES = frozenset({"revision"})
 # A README edit is major when it touches at least this many lines, or this share of the file.
 README_MAJOR_LINES = 20
 README_MAJOR_SHARE = 0.10
@@ -88,6 +93,8 @@ def detect(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[di
     old_values = {row["predicate"]: row for row in before if row["entity_id"]}
     new_values = {row["predicate"]: row for row in after if row["entity_id"]}
     for predicate in sorted(set(old_values) | set(new_values)):
+        if predicate in IGNORED_PREDICATES:
+            continue
         old, new = old_values.get(predicate), new_values.get(predicate)
         if old and new and old["id"] == new["id"]:
             continue
