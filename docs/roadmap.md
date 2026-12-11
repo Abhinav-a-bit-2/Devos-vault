@@ -37,7 +37,7 @@ Every feature earns its place, but two need reshaping and the order should chang
 6. F3 decision records, slimmed (0.9)
 7. F2 pinned reports, then P0b and importable bundles (1.0)
 
-The feature sections below still describe the original plan in detail. They will be updated if this order is accepted.
+Abhinav accepted this order on 2026-12-12. It replaces the release column in the order table below. P0a is built in its slimmed form: merge and keep separate only.
 
 ## Goal
 
