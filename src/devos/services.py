@@ -15,6 +15,7 @@ from devos.core import (
     safe_url, uid, utcnow, validate_batch,
 )
 from devos.ports import Storage, Transport
+from devos.reviews import ReviewService
 from devos.runtime import HTTPTransport, SnapshotFetcher
 
 
@@ -34,8 +35,8 @@ class VaultService:
             "SELECT sequence,time,status,payload_json FROM job_events WHERE job_id=? ORDER BY sequence", (job_id,))
         return result
 
-    def reviews(self) -> list[dict[str, Any]]:
-        return self.store.all("SELECT * FROM review_items WHERE state='open' ORDER BY created_at,id")
+    def reviews(self, state: str = "open") -> list[dict[str, Any]]:
+        return ReviewService(self.store).list_reviews(state=state)
 
     def snapshot_selection(self, snapshot_id: str) -> dict[str, str]:
         snapshot = self.store.snapshot(snapshot_id)
@@ -68,7 +69,7 @@ class VaultService:
         if not 1 <= limit <= 200:
             raise DevosError("invalid_input", "Graph limit must be from 1 to 200.")
         if root:
-            self.store.entity(root)
+            root = self.store.entity(root)["id"]
             ids, frontier = {root}, [root]
             truncated = False
             while frontier:
@@ -96,7 +97,7 @@ class VaultService:
         """Bounded reverse traversal over declared dependencies and model lineage."""
         if not 1 <= depth <= 6 or not 1 <= limit <= 200:
             raise DevosError("invalid_input", "Impact depth must be 1–6 and item limit must be 1–200.")
-        self.store.entity(root)
+        root = self.store.entity(root)["id"]
         distances = {root: 0}
         frontier = [root]
         edges: dict[str, dict[str, Any]] = {}
@@ -209,7 +210,7 @@ class VaultService:
         if "canonical_url" in values and values["canonical_url"] is not None:
             values = {**values, "canonical_url": safe_url(values["canonical_url"])}
         with self.store.transaction():
-            self.store.entity(entity_id)
+            entity_id = self.store.entity(entity_id)["id"]
             for predicate, value in values.items():
                 if predicate == "canonical_url" and value:
                     existing = self.store.one("SELECT entity_id FROM identifiers WHERE namespace='url' AND normalized_value=?", (value,))
@@ -231,6 +232,7 @@ class VaultService:
             raise DevosError("invalid_input", "Relation qualifiers must be a JSON object.")
         with self.store.transaction():
             left, right = self.store.entity(subject), self.store.entity(obj)
+            subject, obj = left["id"], right["id"]
             allowed_left, allowed_right = RELATIONS[relation]
             if left["type_key"] not in allowed_left or right["type_key"] not in allowed_right:
                 raise DevosError("invalid_relation", "These entity types do not support that directed relation.")
@@ -284,7 +286,8 @@ class VaultService:
                 ]
         finally:
             self.store.execute("ROLLBACK")
-        return {"format": "devos-vault", "format_version": 1, "schema_version": 2,
+        schema = self.store.one("PRAGMA user_version")["user_version"]
+        return {"format": "devos-vault", "format_version": 1, "schema_version": schema,
                 "projection_version": 1, "exported_at": utcnow(), "raw_included": include_raw, "data": data}
 
 
@@ -381,7 +384,7 @@ class IngestService(VaultService):
                 raise
 
     def _review(self, reason: str, evidence: Any) -> None:
-        self.store.execute("INSERT OR IGNORE INTO review_items VALUES (?,?,?,?,?,?)",
+        self.store.execute("INSERT OR IGNORE INTO review_items (id,candidate_key,reason,evidence_json,state,created_at) VALUES (?,?,?,?,?,?)",
                            (uid(), digest([reason, evidence]), reason, canonical(evidence), "open", utcnow()))
 
     def _resolve(self, batch: Batch) -> tuple[str, bool]:

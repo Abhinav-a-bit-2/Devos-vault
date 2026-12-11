@@ -14,7 +14,28 @@ from typing import Any, Iterator
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError, canonical, uid, utcnow
 
 APPLICATION_ID = 0x44564F53
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+# Each step upgrades the vault from the previous version. 001 is the base schema.
+MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql"}
+
+
+def _migration(name: str) -> str:
+    return files("devos.storage").joinpath(f"migrations/{name}").read_text("utf-8")
+
+
+def _statements(script: str) -> list[str]:
+    """Split a migration into statements so it can run inside one explicit transaction."""
+    statements, current = [], ""
+    for line in script.splitlines(keepends=True):
+        if not current and line.strip().startswith("--"):
+            continue
+        current += line
+        if sqlite3.complete_statement(current):
+            statements.append(current.strip())
+            current = ""
+    if current.strip():
+        raise DevosError("storage_unavailable", "A schema migration is incomplete.")
+    return statements
 
 
 class SQLiteStore:
@@ -48,10 +69,9 @@ class SQLiteStore:
             raise
 
     def _initialize(self) -> None:
-        migration = files("devos.storage").joinpath("migrations/001_initial.sql").read_text("utf-8")
+        script = "\n".join([_migration("001_initial.sql"), *(_migration(MIGRATIONS[v]) for v in sorted(MIGRATIONS))])
         try:
-            second = files("devos.storage").joinpath("migrations/002_provider_leases.sql").read_text("utf-8")
-            self.db.executescript("BEGIN IMMEDIATE;\n" + migration + "\n" + second)
+            self.db.executescript("BEGIN IMMEDIATE;\n" + script)
             self.db.executemany("INSERT INTO entity_types VALUES (?,1)", [(t,) for t in ENTITY_TYPES])
             self.db.executemany(
                 "INSERT INTO relation_types VALUES (?,?)",
@@ -71,15 +91,17 @@ class SQLiteStore:
         try:
             self.db.execute("BEGIN IMMEDIATE")
             current = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if current == 1:
-                # One statement in this migration; execute without executescript's implicit commit.
-                migration = files("devos.storage").joinpath("migrations/002_provider_leases.sql").read_text("utf-8")
-                self.db.execute(migration)
-                self.db.executemany("INSERT OR IGNORE INTO relation_types VALUES (?,?)",
-                    [(key, canonical([sorted(left), sorted(right)])) for key, (left, right) in RELATIONS.items()])
-                self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif current != SCHEMA_VERSION:
+            if current > SCHEMA_VERSION:
                 raise DevosError("newer_schema", "Vault schema changed during migration; reopen with a compatible version.")
+            # Another process may already have upgraded; the loop is then empty.
+            for step in range(current + 1, SCHEMA_VERSION + 1):
+                # Statements run one by one: executescript would commit the open transaction.
+                for statement in _statements(_migration(MIGRATIONS[step])):
+                    self.db.execute(statement)
+                if step == 2:
+                    self.db.executemany("INSERT OR IGNORE INTO relation_types VALUES (?,?)",
+                        [(key, canonical([sorted(left), sorted(right)])) for key, (left, right) in RELATIONS.items()])
+            self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -274,12 +296,27 @@ class SQLiteStore:
         ))
         self.execute("UPDATE entities SET updated_at=? WHERE id=?", (utcnow(), entity_id))
 
+    def canonical_id(self, entity_id: str) -> str:
+        """Follow merge redirects to the surviving entity; unknown IDs are returned unchanged."""
+        current, seen = entity_id, set[str]()
+        while True:
+            row = self.one("SELECT merged_into_id FROM entities WHERE id=?", (current,))
+            if not row or not row["merged_into_id"]:
+                return current
+            if current in seen or len(seen) > 32:
+                raise DevosError("invalid_vault", "Entity merge redirects form a cycle.")
+            seen.add(current)
+            current = row["merged_into_id"]
+
     def entity(self, entity_id: str, provenance: bool = False) -> dict[str, Any]:
+        requested, entity_id = entity_id, self.canonical_id(entity_id)
         row = self.one("SELECT e.*,v.values_json FROM entities e JOIN entity_views v ON v.entity_id=e.id WHERE e.id=?",
                        (entity_id,))
         if not row:
             raise DevosError("not_found", "Entity not found.")
         row["values"] = json.loads(row.pop("values_json"))
+        if requested != entity_id:
+            row["redirected_from"] = requested
         row["identifiers"] = self.all("SELECT namespace,normalized_value,kind FROM identifiers WHERE entity_id=? "
                                       "ORDER BY namespace,normalized_value", (entity_id,))
         row["relations"] = self.all(

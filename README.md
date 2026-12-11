@@ -49,7 +49,10 @@ devos jobs list
 devos jobs show JOB_ID
 devos jobs resume JOB_ID
 devos jobs cancel JOB_ID
-devos reviews
+devos reviews list [--state open|resolved|all]
+devos reviews show REVIEW_ID
+devos reviews resolve REVIEW_ID --merge-into ENTITY_ID
+devos reviews resolve REVIEW_ID --keep-separate --reason "Name was reused"
 devos export --output vault.json
 devos export --include-raw --output vault-with-snapshots.json
 devos backup vault-backup.sqlite3

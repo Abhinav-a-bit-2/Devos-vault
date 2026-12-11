@@ -245,6 +245,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review */
+        get: operations["review"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reviews/{review_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Review */
+        post: operations["resolve_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -482,6 +516,83 @@ export interface components {
             relation_key: string;
             /** Qualifiers Json */
             qualifiers_json?: string | null;
+        };
+        /** Review */
+        Review: {
+            /** Id */
+            id: string;
+            /** Candidate Key */
+            candidate_key: string;
+            /** Reason */
+            reason: string;
+            /** Evidence */
+            evidence: unknown;
+            /** State */
+            state: string;
+            /** Created At */
+            created_at: string;
+            /** Decision */
+            decision?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Result Entity Id */
+            result_entity_id?: string | null;
+        };
+        /** ReviewDetail */
+        ReviewDetail: {
+            /** Id */
+            id: string;
+            /** Candidate Key */
+            candidate_key: string;
+            /** Reason */
+            reason: string;
+            /** Evidence */
+            evidence: unknown;
+            /** State */
+            state: string;
+            /** Created At */
+            created_at: string;
+            /** Decision */
+            decision?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Result Entity Id */
+            result_entity_id?: string | null;
+            /** Entities */
+            entities: components["schemas"]["ReviewEntity"][];
+        };
+        /** ReviewEntity */
+        ReviewEntity: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name: unknown;
+            /** Canonical Url */
+            canonical_url?: unknown;
+            /** Identifiers */
+            identifiers: {
+                [key: string]: unknown;
+            }[];
+            /** Relations */
+            relations: number;
+        };
+        /** ReviewResolution */
+        ReviewResolution: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merge" | "keep_separate";
+            /** Survivor */
+            survivor?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -993,7 +1104,9 @@ export interface operations {
     };
     reviews: {
         parameters: {
-            query?: never;
+            query?: {
+                state?: "open" | "resolved" | "all";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1006,9 +1119,82 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Review"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewResolution"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
