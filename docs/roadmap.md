@@ -2,6 +2,43 @@
 
 Status: **draft for review**. Nothing in this document is built yet. Written 2026-12-11 against v0.3.0 (schema 2) and the doc updates on `claude/project-thread-xx2zl5`.
 
+## Product review (2026-12-12)
+
+Every feature earns its place, but two need reshaping and the order should change. The biggest gap is that a new user starts with an empty vault, and nothing in the plan fixes that early. The judgment is for one main user: a developer or researcher running Devos locally.
+
+| Feature | User problem it solves | How often used | Build cost | Verdict |
+|---|---|---|---|---|
+| P0a Review resolution | Duplicate or wrongly linked items give wrong answers. | Rare. Conflicts only come from renamed or moved repos and URL aliases. | Medium | **Keep, slimmed.** Merge and keep-separate only; reassign and dismiss later. Simple CLI and a small web list. |
+| P0b JSON import | Restoring or moving a vault. | Rare. `devos backup` already copies the whole vault for moves and restores. | Medium | **Defer into F2.** On its own it duplicates backup. Build it when bundles need it. |
+| P1 Change inbox | "Did anything I rely on change?" | Weekly. The main reason to come back. | Medium to high | **Keep.** Watch out for noise and provider rate limits; opt-in watches already address both. |
+| F6 MCP access | Agents re-research what you already curated, without sources. | Daily, through the agent. | Low | **Keep and move earlier.** Cheapest step with the most daily use. It does not need P1 or P0b. |
+| F4 Navigator | "Where is the code, model, or data for this paper?" | Each new paper. | Medium | **Keep, add discovery.** As drafted it only shows items already in the vault, so most trails would be thin. |
+| F3 Decision records | Reasons for choices get lost in chats. | Occasional. Strongest for teams; Devos is single-user today. | Medium | **Keep, slimmed, and later.** Let an agent draft a record through MCP to cut the effort of writing one. |
+| F2 Repro bundles | Handing research to someone else, reproducibly. | Rare. The receiver must also run Devos to import. | High | **Reshape.** Start with a readable pinned report (Markdown plus JSON) anyone can use. Importable bundles come second. |
+| Reading queue (optional) | "What should I read next?" | Daily. | Low | **Promote.** Cheap, and it turns the vault into a daily tool. |
+| Import stars, BibTeX, requirements (optional) | An empty vault on day one. | Once, then occasionally. | Low to medium | **Promote.** Every other feature is only as good as what is in the vault. |
+| Citation snippets (optional) | Pasting a fact with its source into a doc or PR. | Weekly. | Low | **Keep as optional.** Comes almost free with the F6 response shape. |
+| Agent write-back (optional) | Agents adding what they find, with review. | Daily once MCP is in use. | Medium | **Keep after F6.** Reuses P0a's review queue. |
+
+**Why these changes.**
+
+- **F4 needs discovery to be useful.** Most links between papers and code are not in the arXiv abstract, which is all Devos reads. The navigator should offer "find models that cite this paper" through Hugging Face's model search by `arxiv:` tag, and let users import the results. This uses an allowed provider host. The exact API filter still needs to be checked during F4.
+- **F2's import half has little value alone.** A reproducibility handoff usually goes to someone without Devos. A pinned report they can read and act on solves the real problem; the importable form can follow when there is demand.
+- **F3 risks low adoption.** People rarely write decision records by hand. Agent drafting through MCP, plus a one-step "record why" action on the entity page, keeps it light.
+- **Onboarding is missing.** Imports from GitHub stars and BibTeX are cheap with the existing GitHub adapter and job queue, and they make F6, P1, and F4 useful on day one.
+
+**Proposed order.**
+
+1. P0a, slimmed (0.4)
+2. F6 MCP access, read-only (0.5)
+3. Onboarding: reading queue, GitHub stars and BibTeX import (0.6)
+4. P1 change inbox (0.7)
+5. F4 navigator with discovery (0.8)
+6. F3 decision records, slimmed (0.9)
+7. F2 pinned reports, then P0b and importable bundles (1.0)
+
+The feature sections below still describe the original plan in detail. They will be updated if this order is accepted.
+
 ## Goal
 
 Turn Devos from an evidence-backed archive into a developer-friendly research organizer and companion that AI agents can use without losing provenance. The chosen features are:
@@ -319,12 +356,14 @@ These fit the "research companion" direction and can slot in after the main sequ
 | Citation snippets with evidence | Copy a fact with its source, date, and locator into a doc or PR. | `devos cite CLAIM_ID [--format md]`, a copy button on each evidence row, an MCP tool. | None |
 | Agent write-back via MCP | Agents propose facts or links; nothing lands without review. | MCP `propose_claim` / `propose_link` create `review_items` with reason `proposed_claim`; accepting writes a manual claim with actor `agent:<client>`. | P0a, F6 |
 
-## Open questions for review
+## Decisions on the review questions
 
-1. **Order.** Is P0a → P0b → P1 → F6 → F4 → F3 → F2 right, or should F6 (MCP) ship before P1 to get agent value sooner? It does not depend on P1.
-2. **Code layout.** Add new modules per feature now, and do the broader `services.py` split separately? Or split first?
-3. **Watches.** Opt-in per item (recommended) or on by default?
-4. **MCP writes.** Keep v1 read-only (recommended)?
-5. **Verification rule (F4).** Are the three labels and their rules acceptable?
-6. **Revisions (F2).** Agree that a revision is a claim and qualifier, not a new entity?
-7. **Export format 2.** Include `cache_scope` and attempt-to-job linkage so import is exact?
+Abhinav approved the recommended answer for each question on 2026-12-12.
+
+1. **Order.** The draft gave no recommendation here. See the product review at the top, which proposes a revised order.
+2. **Code layout.** Add a new module per feature now; split `services.py` as separate work.
+3. **Watches.** Opt in per item and per collection.
+4. **MCP writes.** v1 is read-only.
+5. **Navigator rule.** Use the three labels (confirmed, author_linked, mentioned) as defined in F4.
+6. **Revisions.** A revision is a claim and a membership qualifier, not a new entity.
+7. **Export format 2.** Add `cache_scope` and attempt-to-job links; keep reading format 1.
