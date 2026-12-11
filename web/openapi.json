@@ -419,6 +419,118 @@
         }
       }
     },
+    "/api/entities/{entity_id}/trail": {
+      "get": {
+        "summary": "Trail",
+        "operationId": "trail",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 6,
+              "minimum": 1,
+              "default": 3,
+              "title": "Depth"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/entities/{entity_id}/discover": {
+      "post": {
+        "summary": "Discover",
+        "operationId": "discover",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/jobs": {
       "get": {
         "summary": "Jobs",
@@ -1941,6 +2053,167 @@
         ],
         "title": "ChangesUpdated"
       },
+      "DiscoverCandidate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "model",
+              "dataset"
+            ],
+            "title": "Kind"
+          },
+          "repo_id": {
+            "type": "string",
+            "title": "Repo Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "input": {
+            "type": "string",
+            "title": "Input"
+          },
+          "downloads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Downloads"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "pipeline_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline Tag"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "imported": {
+            "type": "boolean",
+            "title": "Imported"
+          },
+          "in_trail": {
+            "type": "boolean",
+            "title": "In Trail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "repo_id",
+          "url",
+          "input",
+          "imported",
+          "in_trail"
+        ],
+        "title": "DiscoverCandidate"
+      },
+      "DiscoverInput": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "model",
+                "dataset"
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Kinds"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 20
+          },
+          "offline": {
+            "type": "boolean",
+            "title": "Offline",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DiscoverInput"
+      },
+      "DiscoverResult": {
+        "properties": {
+          "paper": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Paper"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoverCandidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "truncated": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Truncated"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paper",
+          "candidates",
+          "truncated",
+          "source"
+        ],
+        "title": "DiscoverResult"
+      },
       "EntityDetail": {
         "properties": {
           "id": {
@@ -3144,6 +3417,346 @@
           "user"
         ],
         "title": "StarsImport"
+      },
+      "Trail": {
+        "properties": {
+          "paper": {
+            "$ref": "#/components/schemas/TrailPaper"
+          },
+          "implementations": {
+            "items": {
+              "$ref": "#/components/schemas/TrailItem"
+            },
+            "type": "array",
+            "title": "Implementations"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/TrailItem"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/TrailItem"
+            },
+            "type": "array",
+            "title": "Datasets"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/TrailGap"
+            },
+            "type": "array",
+            "title": "Missing"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "max_depth": {
+            "type": "integer",
+            "title": "Max Depth"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paper",
+          "implementations",
+          "models",
+          "datasets",
+          "missing",
+          "counts",
+          "truncated",
+          "max_depth"
+        ],
+        "title": "Trail"
+      },
+      "TrailEvidence": {
+        "properties": {
+          "edge_id": {
+            "type": "string",
+            "title": "Edge Id"
+          },
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "from_paper",
+              "to_paper",
+              "lineage"
+            ],
+            "title": "Side"
+          },
+          "claim_id": {
+            "type": "string",
+            "title": "Claim Id"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "locator": {
+            "title": "Locator"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edge_id",
+          "relation",
+          "side",
+          "claim_id",
+          "origin"
+        ],
+        "title": "TrailEvidence"
+      },
+      "TrailGap": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "paper_not_imported",
+              "no_implementation",
+              "not_imported",
+              "no_dataset",
+              "truncated"
+            ],
+            "title": "Kind"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "TrailGap"
+      },
+      "TrailItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type_key": {
+            "type": "string",
+            "title": "Type Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "canonical_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Url"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "author_linked",
+                  "mentioned"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "imported": {
+            "type": "boolean",
+            "title": "Imported"
+          },
+          "can_confirm": {
+            "type": "boolean",
+            "title": "Can Confirm"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrailVia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/TrailEvidence"
+            },
+            "type": "array",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type_key",
+          "depth",
+          "reason",
+          "imported",
+          "can_confirm",
+          "evidence"
+        ],
+        "title": "TrailItem"
+      },
+      "TrailPaper": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "canonical_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Url"
+          },
+          "arxiv_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arxiv Id"
+          },
+          "imported": {
+            "type": "boolean",
+            "title": "Imported"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "imported"
+        ],
+        "title": "TrailPaper"
+      },
+      "TrailVia": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id"
+          },
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "edge_id": {
+            "type": "string",
+            "title": "Edge Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "relation",
+          "edge_id"
+        ],
+        "title": "TrailVia"
       },
       "ValidationError": {
         "properties": {

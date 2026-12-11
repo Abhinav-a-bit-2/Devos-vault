@@ -125,6 +125,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/entities/{entity_id}/trail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trail */
+        get: operations["trail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/entities/{entity_id}/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discover */
+        post: operations["discover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs": {
         parameters: {
             query?: never;
@@ -629,6 +663,62 @@ export interface components {
             state: "unread" | "seen" | "dismissed";
             counts: components["schemas"]["ChangeCounts"];
         };
+        /** DiscoverCandidate */
+        DiscoverCandidate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "dataset";
+            /** Repo Id */
+            repo_id: string;
+            /** Url */
+            url: string;
+            /** Input */
+            input: string;
+            /** Downloads */
+            downloads?: number | null;
+            /** Likes */
+            likes?: number | null;
+            /** Pipeline Tag */
+            pipeline_tag?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Imported */
+            imported: boolean;
+            /** In Trail */
+            in_trail: boolean;
+        };
+        /** DiscoverInput */
+        DiscoverInput: {
+            /** Kinds */
+            kinds?: ("model" | "dataset")[];
+            /**
+             * Limit
+             * @default 20
+             */
+            limit: number;
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+        };
+        /** DiscoverResult */
+        DiscoverResult: {
+            /** Paper */
+            paper: {
+                [key: string]: string | null;
+            };
+            /** Candidates */
+            candidates: components["schemas"]["DiscoverCandidate"][];
+            /** Truncated */
+            truncated: {
+                [key: string]: boolean;
+            };
+            /** Source */
+            source: string;
+        };
         /** EntityDetail */
         EntityDetail: {
             /** Id */
@@ -1058,6 +1148,108 @@ export interface components {
             /** Priority */
             priority?: ("high" | "normal" | "low") | null;
         };
+        /** Trail */
+        Trail: {
+            paper: components["schemas"]["TrailPaper"];
+            /** Implementations */
+            implementations: components["schemas"]["TrailItem"][];
+            /** Models */
+            models: components["schemas"]["TrailItem"][];
+            /** Datasets */
+            datasets: components["schemas"]["TrailItem"][];
+            /** Missing */
+            missing: components["schemas"]["TrailGap"][];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Truncated */
+            truncated: boolean;
+            /** Max Depth */
+            max_depth: number;
+        };
+        /** TrailEvidence */
+        TrailEvidence: {
+            /** Edge Id */
+            edge_id: string;
+            /** Relation */
+            relation: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "from_paper" | "to_paper" | "lineage";
+            /** Claim Id */
+            claim_id: string;
+            /** Origin */
+            origin: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Locator */
+            locator?: unknown;
+        };
+        /** TrailGap */
+        TrailGap: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "paper_not_imported" | "no_implementation" | "not_imported" | "no_dataset" | "truncated";
+            /** Message */
+            message: string;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Input */
+            input?: string | null;
+        };
+        /** TrailItem */
+        TrailItem: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name?: string | null;
+            /** Canonical Url */
+            canonical_url?: string | null;
+            /** Depth */
+            depth: number;
+            /** Label */
+            label?: ("confirmed" | "author_linked" | "mentioned") | null;
+            /** Reason */
+            reason: string;
+            /** Imported */
+            imported: boolean;
+            /** Can Confirm */
+            can_confirm: boolean;
+            via?: components["schemas"]["TrailVia"] | null;
+            /** Evidence */
+            evidence: components["schemas"]["TrailEvidence"][];
+        };
+        /** TrailPaper */
+        TrailPaper: {
+            /** Id */
+            id: string;
+            /** Name */
+            name?: string | null;
+            /** Canonical Url */
+            canonical_url?: string | null;
+            /** Arxiv Id */
+            arxiv_id?: string | null;
+            /** Imported */
+            imported: boolean;
+        };
+        /** TrailVia */
+        TrailVia: {
+            /** Entity Id */
+            entity_id: string;
+            /** Relation */
+            relation: string;
+            /** Edge Id */
+            edge_id: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1369,6 +1561,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImpactData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trail: {
+        parameters: {
+            query?: {
+                depth?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverResult"];
                 };
             };
             /** @description Validation Error */

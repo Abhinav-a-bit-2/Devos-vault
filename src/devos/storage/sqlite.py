@@ -489,6 +489,53 @@ class SQLiteStore:
             f"WHERE c.entity_id IN ({marks}) AND c.origin='extracted' AND c.scope LIKE '%.metadata' "
             "GROUP BY r.adapter_key,r.resource_key ORDER BY seen DESC,r.resource_key LIMIT 10", tuple(entity_ids))
 
+    # Graph walks and the paper navigator (traversal.py, navigator.py).
+
+    def walk_edges(self, entity_id: str, relations: tuple[str, ...], direction: str, *,
+                   limit: int = 201) -> list[dict[str, Any]]:
+        """Edges with an active claim that leave (out) or enter (in) an entity, for bounded walks."""
+        if direction not in {"in", "out"} or not relations:
+            raise ValueError("direction must be in or out, with at least one relation")
+        near, far = ("object_id", "subject_id") if direction == "in" else ("subject_id", "object_id")
+        marks = ",".join("?" for _ in relations)
+        return self.all(
+            "SELECT DISTINCT e.id,e.subject_id,e.object_id,e.relation_key FROM edges e "
+            "JOIN claims c ON c.edge_id=e.id AND c.state='active' "
+            f"WHERE e.{near}=? AND e.relation_key IN ({marks}) ORDER BY e.{far},e.id LIMIT ?",
+            (entity_id, *relations, limit))
+
+    def imported_ids(self, entity_ids: list[str]) -> set[str]:
+        """Entities with their own manual or extracted claims, as opposed to reference-only stubs."""
+        if not entity_ids:
+            return set()
+        marks = ",".join("?" for _ in entity_ids)
+        rows = self.all(f"SELECT DISTINCT entity_id FROM claims WHERE entity_id IN ({marks}) "
+                        "AND origin IN ('manual','extracted') AND state='active'", tuple(entity_ids))
+        return {row["entity_id"] for row in rows}
+
+    def entity_briefs(self, entity_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Type, name, and URL for each entity."""
+        if not entity_ids:
+            return {}
+        marks = ",".join("?" for _ in entity_ids)
+        rows = self.all(f"SELECT e.id,e.type_key,v.name,v.canonical_url FROM entities e JOIN entity_views v "
+                        f"ON v.entity_id=e.id WHERE e.id IN ({marks})", tuple(entity_ids))
+        return {row["id"]: row for row in rows}
+
+    def identifier_value(self, entity_id: str, namespace: str) -> str | None:
+        row = self.one("SELECT normalized_value FROM identifiers WHERE entity_id=? AND namespace=? "
+                       "ORDER BY kind='authoritative' DESC,normalized_value LIMIT 1", (entity_id, namespace))
+        return row["normalized_value"] if row else None
+
+    def entities_by_identifier(self, namespace: str, values: list[str]) -> dict[str, str]:
+        """Map identifier values to the (canonical) entity that holds them."""
+        if not values:
+            return {}
+        marks = ",".join("?" for _ in values)
+        rows = self.all(f"SELECT normalized_value,entity_id FROM identifiers WHERE namespace=? "
+                        f"AND normalized_value IN ({marks})", (namespace, *values))
+        return {row["normalized_value"]: self.canonical_id(row["entity_id"]) for row in rows}
+
     def backup(self, destination: Path) -> None:
         if destination.resolve() == self.path:
             raise DevosError("invalid_input", "Backup destination must differ from the vault.")
