@@ -1,6 +1,6 @@
 # Implementation status
 
-Version 0.3 adds direct dependency extraction and downstream traversal to the local web app and public GitHub, arXiv, and Hugging Face ingestion. The source remains a local package, not a published service.
+Version 0.3 adds direct dependency extraction and downstream traversal to the local web app and public GitHub, arXiv, and Hugging Face ingestion. The source remains a local package, not a published service. Last checked against the code on 2026-12-11.
 
 ## Available now
 
@@ -13,12 +13,19 @@ Version 0.3 adds direct dependency extraction and downstream traversal to the lo
 - Browser imports enqueue durable jobs. A local worker resumes pending and due retries, with ownership checks and cancel support. CLI imports still run in the foreground. Offline replay, provenance, reviews, export, and backup continue to work.
 - Fixture tests cover provider parsing, reference identity, refresh behavior, credential isolation, migration, API security, background completion, and the built web surface. No live network is used by the default suite.
 
+## Code shape
+
+- The package is flat: `core.py`, `ports.py`, `services.py`, `runtime.py`, `jobs.py`, `web.py`, `cli.py`, plus `adapters/` and `storage/` subpackages. [architecture.md](architecture.md#module-layout-as-built) maps each module and lists where it differs from the original package plan.
+- Adapters implement `match`, `discover`, and `extract(target, fetcher) -> Batch`. Fetching goes through a service-provided `Fetcher`; parse and normalize are adapter-internal. Resolve, link, and persist run together in `IngestService`. [adapter-contract.md](adapter-contract.md) is the reference.
+- `services.py` holds both `VaultService` and `IngestService` and is the largest module. A split into smaller modules is proposed but not done.
+
 ## Boundaries and next work
 
 - Text links are conservative: known GitHub and Hugging Face URLs become `mentions`, arXiv IDs become `cites`. Hugging Face `base_model` yields `fine_tuned_from` only when its relation is explicitly `finetune`; otherwise it yields `derived_from`. No fuzzy identity merging or inferred dependency graph is performed.
 - Only public repositories, papers, models, and datasets are imported. PDFs, model weights, and dataset files are not downloaded. The arXiv adapter reads an Atom entry, not the full paper bibliography. An arbitrary web URL is not crawled.
 - Graph exploration and downstream impact are bounded and local to SQLite; PageRank, community detection, and vulnerability propagation semantics are not implemented. A queued single-process worker is sufficient for this deployment; Kafka, MongoDB, Neo4j, and Redis remain optional future choices at demonstrated scale.
 - Dependency extraction covers only direct root requirements and npm manifest fields. It skips includes, VCS/URL/local references, lockfiles, workspace packages, and nested manifests. It does not resolve transitive package versions or assert that a vulnerability affects a downstream item. GitLab and scheduled refresh remain future stages.
-- The storage port still exposes SQL to services. A different storage backend would need semantic repository operations and query-equivalence tests. JSON import, conflict resolution, retention controls, dynamic entity-type plugins, and multi-user hosting remain future work.
+- The storage port still exposes SQL to services (`Storage.one`, `all`, `execute`), and `jobs.py` queries job tables directly. A different storage backend would need semantic repository operations and query-equivalence tests.
+- Third-party adapters load only when selected explicitly and there is no shared contract test suite for them. Reviews are recorded and listed but cannot be resolved from the CLI or web app. JSON import, conflict resolution, retention controls, dynamic entity-type plugins, and multi-user hosting remain future work.
 
 Raw snapshots and exports may include sensitive source text. Cache partitions change when token values change; permission changes to an unchanged token cannot be discovered offline. Browser mutation requests require same-origin context and a custom header, and the web server binds only to loopback.
