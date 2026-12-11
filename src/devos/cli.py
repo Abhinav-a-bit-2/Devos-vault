@@ -14,6 +14,7 @@ from devos import __version__
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
 from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.imports import ImportService
+from devos.navigator import NavigatorService
 from devos.queue import PRIORITIES, QUEUEABLE, STATES, ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
@@ -65,6 +66,18 @@ def parser() -> argparse.ArgumentParser:
     impact.add_argument("id")
     impact.add_argument("--depth", type=int, default=3)
     impact.add_argument("--limit", type=int, default=100)
+    trail = commands.add_parser("trail", help="From a paper to its code, models, and datasets, with link strength")
+    trail.add_argument("id", help="A paper")
+    trail.add_argument("--depth", type=int, default=3, help="Hops to follow (1-6, default 3)")
+    trail.add_argument("--limit", type=int, default=100, help="Most items to show (1-200, default 100)")
+    trail.add_argument("--confirm", metavar="REPO", help="First mark this repository as an implementation")
+    discover = commands.add_parser("discover", help="Find Hugging Face models and datasets tagged with a paper's arXiv ID")
+    discover.add_argument("id", help="A paper with an arXiv ID")
+    discover.add_argument("--kind", choices=("model", "dataset", "all"), default="all")
+    discover.add_argument("--limit", type=int, default=20, help="Most results per kind (1-100, default 20)")
+    discover.add_argument("--import", dest="import_found", action="store_true", help="Import every result not yet saved")
+    discover.add_argument("--offline", action="store_true", help="Use the retained search result only")
+    discover.add_argument("--no-run", action="store_true", help="Only create the import job; run it later with jobs resume")
     link = commands.add_parser("link", help="Create an evidenced, typed directed relation")
     link.add_argument("subject")
     link.add_argument("relation", choices=RELATIONS)
@@ -243,6 +256,53 @@ def _change_text(event: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+LABEL_TEXT = {"confirmed": "confirmed", "author_linked": "author linked", "mentioned": "mentioned"}
+
+
+def _trail_text(result: dict[str, Any]) -> str:
+    paper = result["paper"]
+    counts = result["counts"]
+    lines = [f"{paper['name']}" + (f" (arXiv:{paper['arxiv_id']})" if paper["arxiv_id"] else ""),
+             f"{counts['confirmed']} confirmed · {counts['author_linked']} author linked · {counts['mentioned']} mentioned"]
+    for key, title in (("implementations", "Implementations"), ("models", "Models"), ("datasets", "Datasets")):
+        items = result[key]
+        lines.append(f"\n{title} ({len(items)})")
+        if not items:
+            lines.append("  none saved")
+        for item in items:
+            tag = LABEL_TEXT[item["label"]] if item["label"] else f"{item['depth']} steps away"
+            stub = "" if item["imported"] else ", not imported"
+            lines.append(f"  [{tag}{stub}] {item['name']}  {item['id']}")
+            lines.append(f"      {item['reason']}")
+    if result["missing"]:
+        lines.append("\nMissing")
+        for gap in result["missing"]:
+            hint = f" Import: devos extract {gap['input']}" if gap["kind"] == "not_imported" and gap["input"] else ""
+            lines.append(f"  - {gap['message']}{hint}")
+    if paper["arxiv_id"]:
+        lines.append(f"\nFind more on Hugging Face: devos discover {paper['id']}")
+    return "\n".join(lines)
+
+
+def _discover_text(result: dict[str, Any]) -> str:
+    candidates = result["candidates"]
+    lines = [f"Hugging Face items tagged arXiv:{result['paper']['arxiv_id']}: {len(candidates)}"]
+    for item in candidates:
+        state = "saved" if item["imported"] else "referenced" if item["entity_id"] else "new"
+        downloads = f", {item['downloads']} downloads" if item["downloads"] is not None else ""
+        lines.append(f"  [{item['kind']}, {state}{downloads}] {item['repo_id']}")
+    if any(result["truncated"].values()):
+        lines.append("More results exist; raise --limit.")
+    job = result.get("job")
+    if job:
+        lines.append(f"Import job {job['id']}: {job['state']}")
+    elif result.get("job_id"):
+        lines.append(f"Job {result['job_id']} created; run it with: devos jobs resume {result['job_id']}")
+    elif any(not item["imported"] for item in candidates):
+        lines.append(f"Import the new ones with: devos discover {result['paper']['id']} --import")
+    return "\n".join(lines)
+
+
 def _job_text(job: dict[str, Any]) -> str:
     changes = sum(int((target.get("result") or {}).get("changes", 0)) for target in job["targets"])
     return f"Job {job['id']}: {job['state']}, {changes} change(s) found"
@@ -303,6 +363,27 @@ def main(argv: list[str] | None = None) -> int:
             result = vault.search(args.query, entity_type=args.type, limit=args.limit, offset=args.offset)
         elif args.command == "impact":
             result = vault.impact(args.id, depth=args.depth, limit=args.limit)
+        elif args.command == "trail":
+            navigator = NavigatorService(store)
+            if args.confirm:
+                navigator.confirm(args.confirm, args.id)
+            result = navigator.trail(args.id, depth=args.depth, limit=args.limit)
+            if not args.json:
+                print(_trail_text(result))
+                return 0
+        elif args.command == "discover":
+            navigator = NavigatorService(store)
+            kinds = ("model", "dataset") if args.kind == "all" else (args.kind,)
+            result = navigator.discover(args.id, kinds=kinds, limit=args.limit, offline=args.offline)
+            if args.import_found:
+                result["job_id"] = navigator.import_found(
+                    [item["input"] for item in result["candidates"] if not item["imported"]], offline=args.offline)
+                if result["job_id"] and not args.no_run:
+                    result["job"] = IngestService(store).resume(result["job_id"])
+                    exit_code = 0 if result["job"]["state"] == "complete" else 2
+            if not args.json:
+                print(_discover_text(result))
+                return exit_code
         elif args.command == "link":
             result = vault.link(args.subject, args.relation, args.object, json.loads(args.qualifiers))
         elif args.command == "export":

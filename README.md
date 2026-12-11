@@ -60,6 +60,8 @@ devos watch ENTITY_ID --every 7d   # opt-in scheduled refresh
 devos refresh --due                 # for cron or Task Scheduler
 devos changes --unread
 devos changes show CHANGE_ID
+devos trail PAPER_ID               # code, models, and datasets for a paper
+devos discover PAPER_ID --import   # import Hugging Face items tagged with it
 devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 ```
 
@@ -74,6 +76,10 @@ Exports and backups never overwrite a destination. The JSON export is versioned,
 ## Change inbox
 
 Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos re-checks it on a schedule while `devos serve` runs, or whenever you call `devos refresh --due` from cron or Task Scheduler. Meaningful changes, such as a new license, an edited README, or a removed paper link, appear in the **Inbox** and in `devos changes` with the old and new evidence and the downstream items they affect. Star and download counts are ignored. See [docs/changes.md](docs/changes.md).
+
+## From paper to code
+
+`devos trail PAPER_ID`, or the **From paper to code** panel on a paper, lists the repositories, models, and datasets linked to a paper. Each link is labelled confirmed, author linked, or mentioned from its evidence, and gaps such as "no implementation found" are listed. `devos discover PAPER_ID` finds Hugging Face models and datasets tagged with the paper's arXiv ID so you can import them. See [docs/navigator.md](docs/navigator.md).
 
 ## Agent access (MCP)
 

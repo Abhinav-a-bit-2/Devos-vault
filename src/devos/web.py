@@ -22,6 +22,7 @@ from devos.core import ENTITY_TYPES, RELATIONS, DevosError
 from devos.jobs import JobRunner
 from devos.ports import Transport
 from devos.imports import ImportService
+from devos.navigator import NavigatorService
 from devos.queue import ReadingQueue
 from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
@@ -305,6 +306,99 @@ class ImpactData(BaseModel):
     max_depth: int
 
 
+TrailLabel = Literal["confirmed", "author_linked", "mentioned"]
+
+
+class TrailEvidence(BaseModel):
+    edge_id: str
+    relation: str
+    side: Literal["from_paper", "to_paper", "lineage"]
+    claim_id: str
+    origin: str
+    source_url: str | None = None
+    observed_at: str | None = None
+    locator: Any = None
+
+
+class TrailVia(BaseModel):
+    entity_id: str
+    relation: str
+    edge_id: str
+
+
+class TrailItem(BaseModel):
+    id: str
+    type_key: str
+    name: str | None = None
+    canonical_url: str | None = None
+    depth: int
+    label: TrailLabel | None = None
+    reason: str
+    imported: bool
+    can_confirm: bool
+    via: TrailVia | None = None
+    evidence: list[TrailEvidence]
+
+
+class TrailGap(BaseModel):
+    kind: Literal["paper_not_imported", "no_implementation", "not_imported", "no_dataset", "truncated"]
+    message: str
+    entity_id: str | None = None
+    input: str | None = None
+
+
+class TrailPaper(BaseModel):
+    id: str
+    name: str | None = None
+    canonical_url: str | None = None
+    arxiv_id: str | None = None
+    imported: bool
+
+
+class Trail(BaseModel):
+    paper: TrailPaper
+    implementations: list[TrailItem]
+    models: list[TrailItem]
+    datasets: list[TrailItem]
+    missing: list[TrailGap]
+    counts: dict[str, int]
+    truncated: bool
+    max_depth: int
+
+
+DiscoverKind = Literal["model", "dataset"]
+
+
+def _all_kinds() -> list[DiscoverKind]:
+    return ["model", "dataset"]
+
+
+class DiscoverInput(InputModel):
+    kinds: list[DiscoverKind] = Field(default_factory=_all_kinds, min_length=1)
+    limit: int = Field(default=20, ge=1, le=100)
+    offline: bool = False
+
+
+class DiscoverCandidate(BaseModel):
+    kind: DiscoverKind
+    repo_id: str
+    url: str
+    input: str
+    downloads: int | None = None
+    likes: int | None = None
+    pipeline_tag: str | None = None
+    entity_id: str | None = None
+    imported: bool
+    in_trail: bool
+
+
+class DiscoverResult(BaseModel):
+    paper: dict[str, str | None]
+    candidates: list[DiscoverCandidate]
+    truncated: dict[str, bool]
+    source: str
+
+
 class Overview(BaseModel):
     entities: int
     relations: int
@@ -425,6 +519,16 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
     def impact(entity_id: str, depth: int = Query(default=3, ge=1, le=6),
                limit: int = Query(default=100, ge=1, le=200)):
         return with_vault(lambda service: service.impact(entity_id, depth=depth, limit=limit))
+
+    @app.get("/api/entities/{entity_id}/trail", response_model=Trail, operation_id="trail")
+    def trail(entity_id: str, depth: int = Query(default=3, ge=1, le=6),
+              limit: int = Query(default=100, ge=1, le=200)):
+        return with_vault(lambda service: NavigatorService(service.store).trail(entity_id, depth=depth, limit=limit))
+
+    @app.post("/api/entities/{entity_id}/discover", response_model=DiscoverResult, operation_id="discover")
+    def discover(entity_id: str, body: DiscoverInput):
+        return with_vault(lambda service: NavigatorService(service.store, transport=transport).discover(
+            entity_id, kinds=tuple(dict.fromkeys(body.kinds)), limit=body.limit, offline=body.offline))
 
     @app.get("/api/jobs", response_model=list[JobSummary], operation_id="jobs")
     def jobs():

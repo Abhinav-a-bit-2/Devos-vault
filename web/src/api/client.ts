@@ -19,6 +19,10 @@ export type ChangePage = components['schemas']['ChangePage'];
 export type ChangeDetail = components['schemas']['ChangeDetail'];
 export type ChangeState = components['schemas']['ChangeStateInput']['state'];
 export type WatchStatus = components['schemas']['WatchStatus'];
+export type Trail = components['schemas']['Trail'];
+export type TrailItem = components['schemas']['TrailItem'];
+export type TrailLabel = NonNullable<TrailItem['label']>;
+export type DiscoverResult = components['schemas']['DiscoverResult'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -57,5 +61,7 @@ export const api = {
   markAllChangesSeen: () => request<components['schemas']['ChangesUpdated']>(endpoint('/api/changes/mark-all-seen'), 'POST', {}),
   watch: (id: string) => request<WatchStatus>(`/api/entities/${encodeURIComponent(id)}/watch`),
   setWatch: (id: string, body: components['schemas']['WatchInput']) => request<WatchStatus>(`/api/entities/${encodeURIComponent(id)}/watch`, 'PUT', body),
+  trail: (id: string, depth = 3) => request<Trail>(`/api/entities/${encodeURIComponent(id)}/trail?depth=${depth}`),
+  discover: (id: string, body: components['schemas']['DiscoverInput'] = { kinds: ['model', 'dataset'], limit: 20, offline: false }) => request<DiscoverResult>(`/api/entities/${encodeURIComponent(id)}/discover`, 'POST', body),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

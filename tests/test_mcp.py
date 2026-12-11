@@ -249,7 +249,8 @@ class MCPProtocolTests(MCPFixtures):
                 return (await client.list_tools()).tools, client.instructions
         tools, instructions = asyncio.run(run())
         self.assertEqual({t.name for t in tools}, {"search", "get_entity", "get_evidence", "neighbors",
-                                                   "downstream_impact", "list_reviews", "reading_queue", "list_changes"})
+                                                   "downstream_impact", "list_reviews", "reading_queue", "list_changes",
+                                                   "paper_trail"})
         for tool in tools:
             self.assertTrue(tool.annotations.read_only_hint, tool.name)
             self.assertFalse(tool.annotations.destructive_hint, tool.name)
@@ -264,6 +265,7 @@ class MCPProtocolTests(MCPFixtures):
             "neighbors": {"entity_id": self.repo_id},
             "downstream_impact": {"entity_id": self.package},
             "list_reviews": {},
+            "paper_trail": {"paper_id": self.store.one("SELECT entity_id FROM identifiers WHERE namespace='arxiv'")["entity_id"]},
         }
         for tool, arguments in calls.items():
             result = self.call(tool, arguments)

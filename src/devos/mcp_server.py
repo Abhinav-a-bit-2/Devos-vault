@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from devos import __version__
 from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.core import RELATIONS, DevosError, utcnow
+from devos.navigator import NavigatorService
 from devos.ports import Storage
 from devos.queue import STATES, ReadingQueue
 from devos.reviews import ReviewService
@@ -173,6 +174,27 @@ class AgentReader:
             conflicts=self._conflicts({node["id"] for node in nodes}), missing=missing,
             root=self._brief(result["root"]), nodes=nodes, edges=edges, truncated=result["truncated"],
             max_depth=depth, relations_followed=["depends_on", "fine_tuned_from", "derived_from"])
+
+    def paper_trail(self, paper_id: str, *, depth: int = 3, limit: int = 50) -> dict[str, Any]:
+        result = NavigatorService(self.store).trail(paper_id, depth=depth, limit=limit)
+        groups: dict[str, list[dict[str, Any]]] = {}
+        edge_ids: list[str] = []
+        for key in ("implementations", "models", "datasets"):
+            groups[key] = []
+            for item in result[key]:
+                edge_ids.extend(dict.fromkeys(e["edge_id"] for e in item["evidence"]))
+                groups[key].append({"id": item["id"], "type": item["type_key"], "name": item["name"],
+                                    "canonical_url": item["canonical_url"], "depth": item["depth"],
+                                    "label": item["label"], "reason": item["reason"], "imported": item["imported"],
+                                    "via": item["via"], "edge_ids": sorted({e["edge_id"] for e in item["evidence"]})})
+        ids = {result["paper"]["id"], *(item["id"] for key in groups for item in groups[key])}
+        return self._envelope(facts=self._edge_facts(list(dict.fromkeys(edge_ids))), conflicts=self._conflicts(ids),
+                              missing=[gap["message"] for gap in result["missing"]], paper=result["paper"],
+                              counts=result["counts"], truncated=result["truncated"], max_depth=depth,
+                              label_rule={"confirmed": "a manual implements link, or the paper and the item link each other",
+                                          "author_linked": "the paper links the item; the item does not link back",
+                                          "mentioned": "only the item points at the paper"},
+                              **groups)
 
     def list_reviews(self, *, state: str = "open", limit: int = 50) -> dict[str, Any]:
         _check_range("limit", limit, 1, 200)
@@ -394,6 +416,18 @@ def create_server(vault_path: str | Path) -> MCPServer:
         this package or model changes?".
         """
         return _reader_call(path, lambda r: r.downstream_impact(entity_id, depth=depth, limit=limit))
+
+    @server.tool(annotations=read_only)
+    def paper_trail(paper_id: str, depth: int = 3, limit: int = 50) -> dict[str, Any]:
+        """From a paper to its code, models, and datasets saved in the vault. Hop 1 is
+        implementations (repositories), models, and datasets linked to the paper, each labelled
+        confirmed (a manual implements link, or the paper and the item link each other),
+        author_linked (the paper links it, it does not link back), or mentioned (only the item
+        points at the paper). Later hops (depth 1-6) add fine-tunes and derivatives of those models
+        and the datasets they use. missing lists gaps: no implementation, items mentioned but not
+        imported, models without a dataset. Use it to answer "where is the code for this paper?".
+        """
+        return _reader_call(path, lambda r: r.paper_trail(paper_id, depth=depth, limit=limit))
 
     @server.tool(annotations=read_only)
     def list_reviews(state: str = "open", limit: int = 50) -> dict[str, Any]:

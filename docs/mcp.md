@@ -71,6 +71,7 @@ Every tool returns the same envelope, plus tool-specific keys:
 | `downstream_impact(entity_id, depth=3, limit=50)` | Items that depend on, are fine-tuned from, or derive from this one, with link evidence. |
 | `list_reviews(state="open", limit=50)` | Identity reviews; resolving stays a human action in `devos reviews`. |
 | `list_changes(state="unread", significance?, entity_id?, limit=20)` | What changed in the sources behind saved items, newest first. Each change has a summary and significance; its old and new claims are facts with `role` old or new. `state` is unread, seen, dismissed, active, or all. Does not mark anything seen. |
+| `paper_trail(paper_id, depth=3, limit=50)` | From a paper to its implementations, models, and datasets. Hop-1 items carry `label` (confirmed, author_linked, mentioned) and `reason`; later hops carry `via`. Link claims are facts; `missing` lists gaps. See [navigator.md](navigator.md). |
 | `reading_queue(state="active", limit=20)` | The reading queue: reading, then to read by priority and age, with when each status was set. `state` is active, to_read, reading, done, or all. Each item's status claim is a fact. |
 
 The resource `devos://entity/{id}` returns the same JSON as `get_entity`.

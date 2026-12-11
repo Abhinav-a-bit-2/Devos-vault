@@ -19,6 +19,9 @@ from devos.ports import Storage, Transport
 from devos.queue import ReadingQueue, check_intent
 from devos.reviews import ReviewService
 from devos.runtime import HTTPTransport, SnapshotFetcher
+from devos.traversal import Step, walk
+
+IMPACT_STEP: Step = (("depends_on", "fine_tuned_from", "derived_from"), "in")
 
 
 class VaultService:
@@ -103,36 +106,8 @@ class VaultService:
         if not 1 <= depth <= 6 or not 1 <= limit <= 200:
             raise DevosError("invalid_input", "Impact depth must be 1–6 and item limit must be 1–200.")
         root = self.store.entity(root)["id"]
-        distances = {root: 0}
-        frontier = [root]
-        edges: dict[str, dict[str, Any]] = {}
-        truncated = False
-        for level in range(1, depth + 1):
-            following: list[str] = []
-            for current in frontier:
-                rows = self.store.all(
-                    "SELECT DISTINCT e.id,e.subject_id,e.object_id,e.relation_key FROM edges e "
-                    "JOIN claims c ON c.edge_id=e.id AND c.state='active' "
-                    "WHERE e.object_id=? AND e.relation_key IN ('depends_on','fine_tuned_from','derived_from') "
-                    "ORDER BY e.subject_id,e.id LIMIT 201", (current,))
-                if len(rows) > 200:
-                    truncated = True
-                for edge in rows:
-                    subject = edge["subject_id"]
-                    if subject not in distances:
-                        if len(distances) >= limit:
-                            truncated = True
-                            continue
-                        distances[subject] = level
-                        following.append(subject)
-                    if subject in distances:
-                        if len(edges) >= 1000 and edge["id"] not in edges:
-                            truncated = True
-                        else:
-                            edges[edge["id"]] = edge
-            frontier = following
-            if not frontier:
-                break
+        found = walk(self.store, {root: 0}, (IMPACT_STEP,), depth=depth, limit=limit)
+        distances, edges, truncated = found.distances, found.edges, found.truncated
         ids = list(distances)
         marks = ",".join("?" for _ in ids)
         nodes = self.store.all(

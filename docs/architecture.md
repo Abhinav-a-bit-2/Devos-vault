@@ -85,6 +85,8 @@ src/devos/
   runtime.py         HTTPTransport (bounded, host-restricted, safe redirects) and SnapshotFetcher
                      (snapshot cache, credential scoping, provider pacing, rate limits, circuit)
   jobs.py            JobRunner: one background thread that resumes due durable jobs
+  traversal.py       bounded breadth-first walk shared by impact and the navigator
+  navigator.py       paper trail (labels computed at read time, missing links) and Hugging Face discovery
   web.py             FastAPI app factory, request/response models, loopback and origin checks
   cli.py             argparse commands and output formatting
   adapters/
