@@ -7,6 +7,8 @@ export type Impact = components['schemas']['ImpactData'];
 export type Stats = components['schemas']['Overview'];
 export type Job = components['schemas']['JobDetail'];
 export type JobSummary = components['schemas']['JobSummary'];
+export type Review = components['schemas']['Review'];
+export type ReviewDetail = components['schemas']['ReviewDetail'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -31,5 +33,8 @@ export const api = {
   job: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}`),
   ingest: (body: NewJob) => request<components['schemas']['JobAccepted']>(endpoint('/api/jobs'), 'POST', {offline:false,replay:false,...body}),
   cancel: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/cancel`, 'POST', {}),
+  reviews: (state: 'open' | 'resolved' | 'all' = 'open') => request<Review[]>(`${endpoint('/api/reviews')}?state=${state}`),
+  review: (id: string) => request<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}`),
+  resolveReview: (id: string, body: components['schemas']['ReviewResolution']) => request<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}/resolve`, 'POST', body),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

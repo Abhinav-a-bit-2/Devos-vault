@@ -7,7 +7,7 @@ import json
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
@@ -20,6 +20,7 @@ from devos import __version__
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
 from devos.jobs import JobRunner
 from devos.ports import Transport
+from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
 from devos.storage import SQLiteStore
 
@@ -47,6 +48,38 @@ class LinkInput(InputModel):
     relation: str
     object: str
     qualifiers: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReviewResolution(InputModel):
+    decision: Literal["merge", "keep_separate"]
+    survivor: str | None = Field(default=None, max_length=100)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class ReviewEntity(BaseModel):
+    id: str
+    type_key: str
+    name: Any
+    canonical_url: Any = None
+    identifiers: list[dict[str, Any]]
+    relations: int
+
+
+class Review(BaseModel):
+    id: str
+    candidate_key: str
+    reason: str
+    evidence: Any
+    state: str
+    created_at: str
+    decision: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+    result_entity_id: str | None = None
+
+
+class ReviewDetail(Review):
+    entities: list[ReviewEntity]
 
 
 class IngestInput(InputModel):
@@ -292,9 +325,18 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
         return JSONResponse(with_vault(lambda service: service.export(include_raw=include_raw)),
                             headers={"Content-Disposition": 'attachment; filename="devos-vault.json"'})
 
-    @app.get("/api/reviews", operation_id="reviews")
-    def reviews() -> list[dict[str, Any]]:
-        return with_vault(lambda service: service.reviews())
+    @app.get("/api/reviews", operation_id="reviews", response_model=list[Review])
+    def reviews(state: Literal["open", "resolved", "all"] = "open"):
+        return with_vault(lambda service: ReviewService(service.store).list_reviews(state=state))
+
+    @app.get("/api/reviews/{review_id}", operation_id="review", response_model=ReviewDetail)
+    def review(review_id: str):
+        return with_vault(lambda service: ReviewService(service.store).show(review_id))
+
+    @app.post("/api/reviews/{review_id}/resolve", operation_id="resolve_review", response_model=ReviewDetail)
+    def resolve_review(review_id: str, body: ReviewResolution):
+        return with_vault(lambda service: ReviewService(service.store).resolve(
+            review_id, body.decision, survivor=body.survivor, reason=body.reason))
 
     static = Path(str(files("devos").joinpath("web_dist")))
     if (static / "assets").is_dir():

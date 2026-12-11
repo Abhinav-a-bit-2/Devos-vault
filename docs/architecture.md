@@ -14,6 +14,8 @@ flowchart TB
     API --> Jobs[jobs.py: JobRunner background thread]
     Jobs --> Services
     Services[services.py: VaultService, IngestService] --> Core[core.py: records, entity/relation rules, validate_batch]
+    Services --> Reviews[reviews.py: ReviewService, merge and keep separate]
+    Reviews --> Storage
     Services --> Registry[adapters/__init__.py: Registry]
     Registry --> Adapters[adapters/*: match / discover / extract]
     Adapters --> Fetcher[ports.Fetcher]
@@ -130,4 +132,4 @@ Installed Python plugins execute with the user's privileges. Entry points provid
 
 ## Later product stages
 
-Delivered: web search/detail/graph views, Hugging Face and arXiv cross-linking (0.2.0), and direct dependency extraction with bounded downstream traversal (0.3.0). Remaining: GitLab and scheduled refresh; nested manifests and lockfiles; JSON import with round-trip validation; review and conflict resolution beyond listing; semantic storage operations in place of SQL in services; optional semantic search and graph analytics. Each stage gets its own acceptance criteria. See [implementation-status.md](implementation-status.md) for current boundaries.
+Delivered: web search/detail/graph views, Hugging Face and arXiv cross-linking (0.2.0), and direct dependency extraction with bounded downstream traversal (0.3.0). Remaining: GitLab and scheduled refresh; nested manifests and lockfiles; JSON import with round-trip validation; reassigning single identifiers and merge undo (merge and keep-separate review resolution shipped after 0.3.0); semantic storage operations in place of SQL in services; optional semantic search and graph analytics. Each stage gets its own acceptance criteria. See [implementation-status.md](implementation-status.md) for current boundaries.

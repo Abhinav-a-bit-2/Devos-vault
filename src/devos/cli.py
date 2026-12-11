@@ -12,8 +12,10 @@ from typing import Any
 
 from devos import __version__
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError
+from devos.reviews import ReviewService
 from devos.services import IngestService, VaultService
 from devos.storage import SQLiteStore
+from devos.storage.sqlite import SCHEMA_VERSION
 
 
 def parser() -> argparse.ArgumentParser:
@@ -71,7 +73,18 @@ def parser() -> argparse.ArgumentParser:
     for name in ("show", "resume", "cancel"):
         cmd = job_commands.add_parser(name)
         cmd.add_argument("id")
-    commands.add_parser("reviews", help="List identity conflicts requiring review")
+    reviews = commands.add_parser("reviews", help="List and resolve identity conflicts")
+    review_commands = reviews.add_subparsers(dest="review_command")
+    review_list = review_commands.add_parser("list", help="List reviews (default: open)")
+    review_list.add_argument("--state", choices=("open", "resolved", "all"), default="open")
+    review_show = review_commands.add_parser("show", help="Show a review and the entities it involves")
+    review_show.add_argument("id")
+    resolve = review_commands.add_parser("resolve", help="Merge the two entities, or keep them separate")
+    resolve.add_argument("id")
+    choice = resolve.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--merge-into", metavar="ENTITY", help="Merge into this entity (one of the review's two)")
+    choice.add_argument("--keep-separate", action="store_true", help="Record that these are different items")
+    resolve.add_argument("--reason")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -118,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         vault = VaultService(store)
         exit_code = 0
         if args.command == "init":
-            result: Any = {"vault": str(store.path), "schema_version": 2, "status": "ready"}
+            result: Any = {"vault": str(store.path), "schema_version": SCHEMA_VERSION, "status": "ready"}
         elif args.command == "add":
             result = vault.add(args.type, args.name, description=args.description, url=args.url, body=args.body)
         elif args.command == "show":
@@ -170,7 +183,14 @@ def main(argv: list[str] | None = None) -> int:
                 result = IngestService(store).resume(args.id)
                 exit_code = 0 if result["state"] == "complete" else 2
         elif args.command == "reviews":
-            result = vault.reviews()
+            service = ReviewService(store)
+            if args.review_command == "show":
+                result = service.show(args.id)
+            elif args.review_command == "resolve":
+                result = service.resolve(args.id, "keep_separate" if args.keep_separate else "merge",
+                                         survivor=args.merge_into, reason=args.reason)
+            else:
+                result = service.list_reviews(state=getattr(args, "state", "open"))
         elif args.command == "backup":
             store.backup(args.destination)
             result = {"backup": str(args.destination.resolve())}

@@ -68,7 +68,7 @@ Record promotion separately from processing completion. Each scope head identifi
 3. A new fetched provider ID conflicting with an old URL alias creates a review item; it must not merge a recreated/transferred name into the old object automatically.
 4. A repository README linking a paper supports `mentions` or an evidenced stronger relation. It does not make the repository an alias of the paper. An HF model and repository remain separate even with matching neighborhoods.
 5. Fuzzy names, shared emails, contributors, and graph similarity generate candidates only. Exact email alone is insufficient identity proof.
-6. Ambiguity is non-destructive: preserve an unresolved candidate or distinct incoming entity and open review with evidence. A manual merge redirects the old ID, preserves claims/aliases, deduplicates redirected edges, and records a merge event in one transaction. Full merge undo is deferred; no automated fuzzy merges are allowed initially.
+6. Ambiguity is non-destructive: preserve an unresolved candidate or distinct incoming entity and open review with evidence. A manual merge redirects the old ID, preserves claims/aliases, deduplicates redirected edges, and records a merge event in one transaction. Full merge undo is deferred; no automated fuzzy merges are allowed initially. As built (schema 3), merge is refused when the two entities hold different authoritative identifiers in the same namespace, and moved claims are re-keyed; an identical claim already on the survivor absorbs the moved claim's observations.
 
 An entity may have no URL or external ID, as with a local note. A canonical URL is selected from supported identifier claims and is not the entity's primary key.
 
