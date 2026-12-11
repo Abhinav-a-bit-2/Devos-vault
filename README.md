@@ -61,7 +61,11 @@ devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 
 `extract -` reads newline-separated inputs from stdin. CLI ingestion runs in the foreground; web imports run in a background worker. Both use the same storage and services. Manual values take precedence over extracted values, and every claim retains its source and locator. A complete refresh supersedes removed source facts and links; failed optional card/README fetches retain earlier claims for that scope. A raw snapshot can be reprocessed without another provider request. The web app exposes its API schema at `/openapi.json`.
 
-Exports and backups never overwrite a destination. The JSON export is versioned, with raw bodies opt-in. Exported or manually entered data may contain sensitive source content; handle the vault and export accordingly. JSON import and interactive identity conflict resolution are still future work.
+Exports and backups never overwrite a destination. The JSON export is versioned, with raw bodies opt-in. Exported or manually entered data may contain sensitive source content; handle the vault and export accordingly. JSON import is still future work.
+
+## Reading queue and imports
+
+`devos queue` shows what you are reading and what to read next; `devos queue set ID to_read` adds an item. `devos import github-stars USER` and `devos import bibtex FILE` (needs `pip install "devos-vault[bibtex]"`) bring in an existing library as normal import jobs; add `--queue` to queue what they import. The web app has a Reading queue page and an "Import a library" option. See [docs/onboarding.md](docs/onboarding.md).
 
 ## Agent access (MCP)
 

@@ -15,6 +15,7 @@ from devos.core import (
     safe_url, uid, utcnow, validate_batch,
 )
 from devos.ports import Storage, Transport
+from devos.queue import ReadingQueue, check_intent
 from devos.reviews import ReviewService
 from devos.runtime import HTTPTransport, SnapshotFetcher
 
@@ -48,7 +49,8 @@ class VaultService:
                 "relations": self.store.one("SELECT count(DISTINCT edge_id) AS n FROM claims WHERE edge_id IS NOT NULL AND state='active'")["n"],
                 "sources": self.store.one("SELECT count(*) AS n FROM sources")["n"],
                 "active_jobs": self.store.one("SELECT count(*) AS n FROM jobs WHERE state IN ('pending','running','retry_wait')")["n"],
-                "reviews": self.store.one("SELECT count(*) AS n FROM review_items WHERE state='open'")["n"]}
+                "reviews": self.store.one("SELECT count(*) AS n FROM review_items WHERE state='open'")["n"],
+                "queue": ReadingQueue(self.store).list(limit=1)["total"]}
 
     def browse(self, *, query: str = "", entity_type: str | None = None, limit: int = 30, offset: int = 0) -> dict[str, Any]:
         if not 1 <= limit <= 100 or offset < 0 or (entity_type and entity_type not in ENTITY_TYPES):
@@ -299,11 +301,15 @@ class IngestService(VaultService):
         self.before_commit: Callable[[], None] | None = None  # fault-injection seam for transaction tests
 
     def ingest(self, inputs: list[str], *, offline: bool = False, replay: bool = False,
-               adapter: str | None = None, snapshots: dict[str, str] | None = None) -> dict[str, Any]:
-        return self.resume(self.enqueue(inputs, offline=offline, replay=replay, adapter=adapter, snapshots=snapshots))
+               adapter: str | None = None, snapshots: dict[str, str] | None = None,
+               queue: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self.resume(self.enqueue(inputs, offline=offline, replay=replay, adapter=adapter, snapshots=snapshots,
+                                        queue=queue))
 
     def enqueue(self, inputs: list[str], *, offline: bool = False, replay: bool = False,
-                adapter: str | None = None, snapshots: dict[str, str] | None = None) -> str:
+                adapter: str | None = None, snapshots: dict[str, str] | None = None,
+                queue: dict[str, Any] | None = None) -> str:
+        """Create a durable job. ``queue`` ({state, priority}) queues each imported item that has no status yet."""
         if not inputs or any(not value.strip() for value in inputs):
             raise DevosError("invalid_input", "Supply at least one nonempty input.")
         credentials = [os.environ.get(key) for key in ("GITHUB_TOKEN", "HF_TOKEN")]
@@ -312,7 +318,10 @@ class IngestService(VaultService):
                 safe_url(value)  # Reject credential-bearing input before writing a durable job.
             if any(credential and credential in value for credential in credentials):
                 raise DevosError("invalid_input", "Input must not contain the configured credential.")
-        config = {"offline": offline, "adapter": adapter, "snapshots": snapshots or {}}
+        config: dict[str, Any] = {"offline": offline, "adapter": adapter, "snapshots": snapshots or {}}
+        if queue is not None:
+            check_intent(queue.get("state", ""), queue.get("priority"))
+            config["queue"] = {"state": queue["state"], "priority": queue.get("priority")}
         return self.store.create_job(inputs, mode="replay" if replay else "fetch", config=config)
 
     def resume(self, job_id: str) -> dict[str, Any]:
@@ -348,7 +357,7 @@ class IngestService(VaultService):
                 if set(snapshots) - recorder.resources:
                     raise DevosError("invalid_input", "Selected snapshot does not match the requested adapter resources.")
                 validate_batch(batch)
-                self._persist(batch, owned, producer, version, digest(config))
+                self._persist(batch, owned, producer, version, digest(config), queue=config.get("queue"))
             except KeyboardInterrupt:
                 self._failure(owned, DevosError("canceled", "Canceled by user."), canceled=True)
                 with self.store.transaction():
@@ -424,7 +433,8 @@ class IngestService(VaultService):
                                    (uid(), entity_id, namespace, value, kind, utcnow()))
         return entity_id, conflict
 
-    def _persist(self, batch: Batch, target: dict[str, Any], producer: str, version: str, config: str) -> None:
+    def _persist(self, batch: Batch, target: dict[str, Any], producer: str, version: str, config: str,
+                 *, queue: dict[str, Any] | None = None) -> None:
         with self.store.transaction():
             self.store.check_lease(target["id"], target["lease_token"])
             entity_id, review = self._resolve(batch)
@@ -484,11 +494,14 @@ class IngestService(VaultService):
                                        (source_id, producer, scope.name, scope.snapshot_id, target["attempt_id"], generation))
             for changed_id in touched:
                 self.store.rebuild_view(changed_id)
+            queued = False
+            if queue:
+                queued = ReadingQueue(self.store).ensure(entity_id, queue["state"], queue.get("priority"))
             if self.before_commit:
                 self.before_commit()
             self.store.check_lease(target["id"], target["lease_token"])
             self.store.finish_target(target["id"], target["lease_token"], state="committed",
-                result={"entity_id": entity_id, "linked_entity_ids": sorted(linked_ids), "review_required": review, "warnings": list(batch.warnings),
+                result={"entity_id": entity_id, "linked_entity_ids": sorted(linked_ids), "review_required": review, "queued": queued, "warnings": list(batch.warnings),
                         "scopes": [asdict(scope) for scope in batch.scopes]}, coverage=[asdict(scope) for scope in batch.scopes])
 
 

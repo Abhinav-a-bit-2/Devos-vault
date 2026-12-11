@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -e '.[web,dev]'
+      - run: python -m pip install -e '.[web,dev,bibtex]'
       - run: python -m unittest discover -v
       - run: python -m pip wheel . --no-deps --wheel-dir dist
       - run: python -m pip uninstall -y devos-vault

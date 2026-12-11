@@ -9,6 +9,11 @@ export type Job = components['schemas']['JobDetail'];
 export type JobSummary = components['schemas']['JobSummary'];
 export type Review = components['schemas']['Review'];
 export type ReviewDetail = components['schemas']['ReviewDetail'];
+export type QueueItem = components['schemas']['QueueItem'];
+export type QueuePage = components['schemas']['QueuePage'];
+export type QueueState = components['schemas']['QueueInput']['state'];
+export type Priority = NonNullable<components['schemas']['QueueInput']['priority']>;
+export type ImportResult = components['schemas']['ImportResult'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -36,5 +41,10 @@ export const api = {
   reviews: (state: 'open' | 'resolved' | 'all' = 'open') => request<Review[]>(`${endpoint('/api/reviews')}?state=${state}`),
   review: (id: string) => request<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}`),
   resolveReview: (id: string, body: components['schemas']['ReviewResolution']) => request<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}/resolve`, 'POST', body),
+  queue: (states: QueueState[]) => request<QueuePage>(`${endpoint('/api/queue')}?limit=200&${states.map(state => `state=${state}`).join('&')}`),
+  setQueue: (id: string, body: components['schemas']['QueueInput']) => request<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, 'PUT', body),
+  removeFromQueue: (id: string) => request<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, 'DELETE', {}),
+  importStars: (body: components['schemas']['StarsImport']) => request<ImportResult>(endpoint('/api/imports/github-stars'), 'POST', body),
+  importBibtex: (body: components['schemas']['BibtexImport']) => request<ImportResult>(endpoint('/api/imports/bibtex'), 'POST', body),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };
