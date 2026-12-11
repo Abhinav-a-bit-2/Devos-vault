@@ -1,0 +1,80 @@
+# Agent access over MCP
+
+`devos mcp` lets Claude Code, Cursor, or any MCP client read your vault. Agents get each fact with its source URL, snapshot date, exact locator, any open identity review, and what the vault knows is missing. Access is read-only: the vault is opened with SQLite `mode=ro` and `query_only` for every call, so an agent cannot write to it, import, or upgrade its schema.
+
+## Install
+
+```text
+pip install "devos-vault[mcp]"
+```
+
+The `mcp` extra adds the MCP Python SDK 2.x. The core CLI and web app work without it. The server speaks stdio only and opens no network port.
+
+## Connect a client
+
+Claude Code:
+
+```text
+claude mcp add devos -- devos mcp --vault ~/.devos/vault.sqlite3
+```
+
+Add `--scope project` to write the entry to the repository's `.mcp.json` instead of your user settings.
+
+Cursor, Claude Desktop, and other clients that use a JSON config:
+
+```json
+{
+  "mcpServers": {
+    "devos": {
+      "command": "devos",
+      "args": ["mcp", "--vault", "/home/you/.devos/vault.sqlite3"]
+    }
+  }
+}
+```
+
+If the client does not inherit your shell's `PATH`, use the full path to the `devos` executable, or `"command": "python", "args": ["-m", "devos", "mcp", ...]`. `DEVOS_VAULT` works in place of `--vault`.
+
+A vault from an older Devos version must be upgraded first. Run any normal command once, such as `devos jobs list`; the server then opens it.
+
+## Response shape
+
+Every tool returns the same envelope, plus tool-specific keys:
+
+```json
+{
+  "facts": [{"predicate": "name", "value": "Example/VectorKit", "claim_id": "…",
+             "origin": "extracted", "state": "active", "selected": true,
+             "source_url": "https://api.github.com/repos/example/vectorkit",
+             "observed_at": "2026-12-01T…", "retrieved_at": "2026-12-01T…",
+             "locator": {"json_pointer": "/full_name"}, "producer": "github", "snapshot_id": "…"}],
+  "conflicts": [{"review_id": "…", "reason": "identifier_conflict", "entities": [ … ]}],
+  "missing": ["repository.readme: not_found"],
+  "as_of": "2026-12-11T…"
+}
+```
+
+- `origin` is `manual` (your own edit, with `actor` and `recorded_at`), `extracted` (read from a source), or `inferred` (named by a link in another item). `selected` marks the value the vault shows when several exist, for example a manual override over an extracted value.
+- `conflicts` lists open identity reviews that touch an entity in the answer.
+- `missing` comes from the latest import's warnings and incomplete scopes, plus items known only from links in other items.
+- `as_of` is when the answer was read.
+- Long text (`readme`, `body`) is paged. `text.<predicate>.next_offset` gives the `text_offset` for the next call. Other strings are capped at 2,000 characters.
+
+## Tools
+
+| Tool | Answers |
+|---|---|
+| `search(query, entity_type?, limit=10, offset=0)` | Full-text search over names, descriptions, READMEs, and notes. |
+| `get_entity(entity_id, text_offset=0, text_limit=4000)` | All active values for one item, its relations, conflicts, and gaps. Follows merge redirects. |
+| `get_evidence(claim_id, text_offset=0, text_limit=4000)` | Every observation of a claim (snapshot dates, HTTP status, ETag, locator), its subject, and other values for the same predicate, such as superseded ones. |
+| `neighbors(entity_id, relation?, direction="both", limit=50)` | Directly linked items with the evidence for each link. |
+| `downstream_impact(entity_id, depth=3, limit=50)` | Items that depend on, are fine-tuned from, or derive from this one, with link evidence. |
+| `list_reviews(state="open", limit=50)` | Identity reviews; resolving stays a human action in `devos reviews`. |
+
+The resource `devos://entity/{id}` returns the same JSON as `get_entity`.
+
+## Not in this version
+
+- No writes. Agent proposals that go through the review queue (`propose_claim`, `propose_link`) are a later optional step.
+- No `ingest`. Network fetches stay an explicit human action.
+- `list_changes` arrives with the change inbox.

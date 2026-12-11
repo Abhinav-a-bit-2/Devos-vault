@@ -39,14 +39,22 @@ def _statements(script: str) -> list[str]:
 
 
 class SQLiteStore:
-    def __init__(self, path: str | Path, *, create: bool = False, clock: Any = time.time):
+    def __init__(self, path: str | Path, *, create: bool = False, read_only: bool = False,
+                 clock: Any = time.time):
+        if create and read_only:
+            raise DevosError("invalid_input", "A vault cannot be created in read-only mode.")
         self.path = Path(path).expanduser().resolve()
         self.clock = clock
+        self.read_only = read_only
         if not self.path.is_file() and not create:
             raise DevosError("vault_missing", "Vault does not exist; run devos init first.")
         if create:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
+        if read_only:
+            # mode=ro makes SQLite refuse every write; query_only below also covers PRAGMA writes.
+            self.db = sqlite3.connect(f"{self.path.as_uri()}?mode=ro", uri=True, isolation_level=None, timeout=5)
+        else:
+            self.db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
         self.db.row_factory = sqlite3.Row
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
@@ -59,10 +67,16 @@ class SQLiteStore:
                 self._initialize()
             elif app != APPLICATION_ID or version < 1:
                 raise DevosError("invalid_vault", "This file is not a supported Devos vault.")
+            elif version < SCHEMA_VERSION and read_only:
+                raise DevosError("upgrade_required", "Vault needs a schema upgrade; run any devos command once "
+                                 "(for example devos jobs list) and try again.")
             elif version < SCHEMA_VERSION:
                 self._upgrade(version)
-            self.db.execute("PRAGMA journal_mode=WAL")
-            self.db.execute("PRAGMA synchronous=FULL")
+            if read_only:
+                self.db.execute("PRAGMA query_only=ON")
+            else:
+                self.db.execute("PRAGMA journal_mode=WAL")
+                self.db.execute("PRAGMA synchronous=FULL")
             self.db.execute("SELECT rowid FROM entity_search LIMIT 0")
         except Exception:
             self.db.close()
@@ -340,6 +354,95 @@ class SQLiteStore:
                     (claim["id"],),
                 )
         return row
+
+    # Read-side evidence queries for agent access (mcp_server.py). Each returns plain dicts.
+
+    def claims_with_provenance(self, *, entity_id: str | None = None, edge_ids: list[str] | None = None,
+                               claim_id: str | None = None, state: str | None = "active") -> list[dict[str, Any]]:
+        """Claims joined with their source, snapshot dates, and latest locator."""
+        where, args = [], []
+        if claim_id is not None:
+            where.append("c.id=?")
+            args.append(claim_id)
+        if entity_id is not None:
+            where.append("c.entity_id=?")
+            args.append(entity_id)
+        if edge_ids is not None:
+            if not edge_ids:
+                return []
+            where.append(f"c.edge_id IN ({','.join('?' for _ in edge_ids)})")
+            args.extend(edge_ids)
+        if state is not None:
+            where.append("c.state=?")
+            args.append(state)
+        rows = self.all(
+            "SELECT c.id,c.entity_id,c.edge_id,c.predicate,c.value_json,c.origin,c.state,c.actor,c.scope,"
+            "c.confidence,c.producer_key,c.producer_version,c.first_seen_at,c.last_seen_at,c.snapshot_id,"
+            "r.source_url,s.observed_at,s.retrieved_at,"
+            "(SELECT o.locator_json FROM claim_observations o WHERE o.claim_id=c.id "
+            " ORDER BY o.observed_at DESC,o.attempt_id DESC LIMIT 1) AS locator_json "
+            "FROM claims c LEFT JOIN sources r ON r.id=c.source_id LEFT JOIN snapshots s ON s.id=c.snapshot_id "
+            f"WHERE {' AND '.join(where) or '1=1'} ORDER BY c.predicate,(c.origin='manual') DESC,"
+            "COALESCE(s.observed_at,c.last_seen_at) DESC,c.id LIMIT 1000", tuple(args))
+        for row in rows:
+            row["value"] = json.loads(row.pop("value_json"))
+            row["locator"] = json.loads(row.pop("locator_json") or "null")
+        return rows
+
+    def claim_observations(self, claim_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        rows = self.all(
+            "SELECT o.observed_at,o.locator_json,o.snapshot_id,s.retrieved_at,s.status,s.content_type,s.etag,"
+            "s.last_modified,s.availability,s.artifact_hash,a.producer_key,a.producer_version "
+            "FROM claim_observations o JOIN snapshots s ON s.id=o.snapshot_id JOIN attempts a ON a.id=o.attempt_id "
+            "WHERE o.claim_id=? ORDER BY o.observed_at DESC,o.attempt_id DESC LIMIT ?", (claim_id, limit))
+        for row in rows:
+            row["locator"] = json.loads(row.pop("locator_json"))
+        return rows
+
+    def entity_view_claims(self, entity_id: str) -> dict[str, str]:
+        """Which claim the entity view chose for each predicate."""
+        row = self.one("SELECT claim_ids_json FROM entity_views WHERE entity_id=?", (entity_id,))
+        return json.loads(row["claim_ids_json"]) if row else {}
+
+    def active_edges(self, entity_id: str, *, relation: str | None = None, direction: str = "both",
+                     limit: int = 100) -> list[dict[str, Any]]:
+        """Edges with at least one active claim, with the other end's name and type."""
+        sides = {"out": "e.subject_id=?", "in": "e.object_id=?", "both": "(e.subject_id=? OR e.object_id=?)"}
+        args: tuple[Any, ...] = (entity_id, entity_id) if direction == "both" else (entity_id,)
+        rows = self.all(
+            "SELECT DISTINCT e.id,e.subject_id,e.relation_key,e.object_id,e.qualifiers_json,"
+            "CASE WHEN e.subject_id=? THEN 'out' ELSE 'in' END AS direction,"
+            "o.id AS other_id,o.type_key AS other_type,v.name AS other_name,v.canonical_url AS other_url "
+            "FROM edges e JOIN claims c ON c.edge_id=e.id AND c.state='active' "
+            "JOIN entities o ON o.id=CASE WHEN e.subject_id=? THEN e.object_id ELSE e.subject_id END "
+            "JOIN entity_views v ON v.entity_id=o.id "
+            f"WHERE {sides[direction]} AND (? IS NULL OR e.relation_key=?) ORDER BY e.relation_key,v.name,e.id LIMIT ?",
+            (entity_id, entity_id, *args, relation, relation, limit))
+        for row in rows:
+            row["qualifiers"] = json.loads(row.pop("qualifiers_json"))
+        return rows
+
+    def merged_ids(self, entity_id: str) -> list[str]:
+        """The entity plus every entity redirected into it, directly or through a chain."""
+        rows = self.all("WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT e.id FROM entities e JOIN m "
+                        "ON e.merged_into_id=m.id) SELECT id FROM m LIMIT 100", (entity_id,))
+        return [row["id"] for row in rows]
+
+    def latest_ingest_results(self, entity_ids: list[str]) -> list[dict[str, Any]]:
+        """Result of the newest committed job target per input that produced these entities."""
+        if not entity_ids:
+            return []
+        marks = ",".join("?" for _ in entity_ids)
+        rows = self.all(
+            "SELECT t.input,t.result_json,j.updated_at FROM job_targets t JOIN jobs j ON j.id=t.job_id "
+            f"WHERE t.state='committed' AND json_extract(t.result_json,'$.entity_id') IN ({marks}) "
+            "ORDER BY j.updated_at DESC,t.rowid DESC LIMIT 50", tuple(entity_ids))
+        latest: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            if row["input"] not in latest:
+                latest[row["input"]] = {"input": row["input"], "at": row["updated_at"],
+                                        **json.loads(row["result_json"] or "{}")}
+        return list(latest.values())
 
     def backup(self, destination: Path) -> None:
         if destination.resolve() == self.path:
