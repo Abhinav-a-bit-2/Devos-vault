@@ -29,6 +29,8 @@ def parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="Run the local web interface and API")
     serve.add_argument("--host", choices=("127.0.0.1", "localhost", "::1"), default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
+    mcp = commands.add_parser("mcp", help="Serve read-only agent access over MCP on stdio (needs the mcp extra)")
+    mcp.add_argument("--vault", default=argparse.SUPPRESS, help="SQLite vault path (same as the global --vault)")
     add = commands.add_parser("add", help="Create a manual entity")
     add.add_argument("type", choices=ENTITY_TYPES)
     add.add_argument("name")
@@ -126,6 +128,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise DevosError("invalid_input", "Port must be from 1 to 65535.")
             print(f"Devos: http://{args.host}:{args.port}")
             uvicorn.run(create_app(args.vault), host=args.host, port=args.port)
+            return 0
+        if args.command == "mcp":
+            try:
+                import mcp.server.mcpserver  # noqa: F401
+            except ImportError:
+                raise DevosError("mcp_unavailable", "Install the mcp extra: pip install 'devos-vault[mcp]'.") from None
+            from devos.mcp_server import run as run_mcp
+            # stdout carries the MCP protocol; nothing else may be printed there.
+            run_mcp(args.vault)
             return 0
         store = SQLiteStore(args.vault, create=args.command == "init")
         vault = VaultService(store)

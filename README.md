@@ -56,11 +56,16 @@ devos reviews resolve REVIEW_ID --keep-separate --reason "Name was reused"
 devos export --output vault.json
 devos export --include-raw --output vault-with-snapshots.json
 devos backup vault-backup.sqlite3
+devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 ```
 
 `extract -` reads newline-separated inputs from stdin. CLI ingestion runs in the foreground; web imports run in a background worker. Both use the same storage and services. Manual values take precedence over extracted values, and every claim retains its source and locator. A complete refresh supersedes removed source facts and links; failed optional card/README fetches retain earlier claims for that scope. A raw snapshot can be reprocessed without another provider request. The web app exposes its API schema at `/openapi.json`.
 
 Exports and backups never overwrite a destination. The JSON export is versioned, with raw bodies opt-in. Exported or manually entered data may contain sensitive source content; handle the vault and export accordingly. JSON import and interactive identity conflict resolution are still future work.
+
+## Agent access (MCP)
+
+`pip install "devos-vault[mcp]"`, then point an MCP client at `devos mcp`. Agents can search the vault and read facts with their source URL, snapshot date, locator, open conflicts, and known gaps. Access is read-only and stdio-only. See [docs/mcp.md](docs/mcp.md) for client setup and the response shape.
 
 ## Develop and verify
 
