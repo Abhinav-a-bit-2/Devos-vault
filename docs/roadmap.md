@@ -144,7 +144,7 @@ These hold for every feature below.
 1. Migration 004.
 2. In `_persist`, when `reconcile` is true, read the active claims for the scope before the supersede update, and compare with the active set after writing. Emit `change_events` for each predicate or edge whose value differs. This keeps the diff inside the existing transaction.
 3. `changes.py`: classification rules, `list`, `show` (loads both claims, computes `difflib` output on demand instead of storing it), and `affected(event)` which calls `impact()` on the entity.
-4. Refresh: map an entity to its provider input from `sources` (`adapter_key`, `resource_key`) and enqueue with an explicit adapter. Add `due_schedules()` to the storage port and a check in `JobRunner._run`.
+4. Refresh: map an entity to its provider input from `sources` (`adapter_key`, `resource_key`) and enqueue with an explicit adapter. Add `due_watches()` to the storage port and a check in `JobRunner._run`.
 5. CLI, API, and web surfaces.
 
 **Tests.** Fixture v1 then v2 of a repository and a model card: correct events and significance. Star count change produces no event. Cached (offline) refresh produces no event. Failed optional scope produces no "removed" events (mirrors the manifest rule). Due watch enqueues exactly one job across two processes (lease). Affected items come from `impact()`.
