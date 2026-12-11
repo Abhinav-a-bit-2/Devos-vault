@@ -13,3 +13,4 @@ dist/
 *.sqlite3-wal
 *.sqlite3-shm
 .devos/
+.design-qe/
