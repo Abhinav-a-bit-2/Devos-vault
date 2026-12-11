@@ -434,6 +434,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Decisions */
+        get: operations["decisions"];
+        put?: never;
+        /** Create Decision */
+        post: operations["create_decision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Decision */
+        get: operations["decision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Decision */
+        patch: operations["edit_decision"];
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Decision Status */
+        post: operations["set_decision_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Decision Option */
+        put: operations["set_decision_option"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/options/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Decision Option */
+        delete: operations["remove_decision_option"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Decision Evidence */
+        post: operations["add_decision_evidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/local-evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Local Evidence */
+        post: operations["add_local_evidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/{decision_id}/evidence/{claim_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Decision Evidence */
+        delete: operations["remove_decision_evidence"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/entities/{entity_id}/evidence-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evidence Options */
+        get: operations["evidence_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/entities/{entity_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entity Decisions */
+        get: operations["entity_decisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/github-stars": {
         parameters: {
             query?: never;
@@ -569,6 +741,8 @@ export interface components {
                 [key: string]: unknown;
             };
             other?: components["schemas"]["ChangeEntity"] | null;
+            /** Decisions */
+            decisions?: components["schemas"]["DecisionLink"][];
             old?: components["schemas"]["ChangeClaim"] | null;
             new?: components["schemas"]["ChangeClaim"] | null;
             /** Diff */
@@ -631,6 +805,8 @@ export interface components {
                 [key: string]: unknown;
             };
             other?: components["schemas"]["ChangeEntity"] | null;
+            /** Decisions */
+            decisions?: components["schemas"]["DecisionLink"][];
         };
         /** ChangePage */
         ChangePage: {
@@ -662,6 +838,237 @@ export interface components {
              */
             state: "unread" | "seen" | "dismissed";
             counts: components["schemas"]["ChangeCounts"];
+        };
+        /** ClaimRelation */
+        ClaimRelation: {
+            /** Key */
+            key: string;
+            /** Direction */
+            direction: string;
+            /** Other Id */
+            other_id: string;
+            /** Other Name */
+            other_name: string;
+            /** Other Type */
+            other_type: string;
+        };
+        /** ClaimView */
+        ClaimView: {
+            /** Claim Id */
+            claim_id: string;
+            /** Predicate */
+            predicate: string;
+            /** Value */
+            value?: unknown;
+            /** Origin */
+            origin: string;
+            /** State */
+            state: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            relation?: components["schemas"]["ClaimRelation"] | null;
+        };
+        /** DecisionCounts */
+        DecisionCounts: {
+            /** Active */
+            active: number;
+            /** Needs Review */
+            needs_review: number;
+            /** Retired */
+            retired: number;
+        };
+        /** DecisionDetail */
+        DecisionDetail: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "needs_review" | "retired";
+            /** Flagged By Change Id */
+            flagged_by_change_id?: string | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Chosen Names */
+            chosen_names: string[];
+            /** Evidence Count */
+            evidence_count: number;
+            /** Chosen Count */
+            chosen_count: number;
+            /** Rejected Count */
+            rejected_count: number;
+            /** Open Flags */
+            open_flags: number;
+            /** Involvement */
+            involvement?: ("chosen" | "rejected" | "evidence")[];
+            /** Context */
+            context: string;
+            /** Outcome */
+            outcome: string;
+            /** Redirected From */
+            redirected_from?: string | null;
+            /** Chosen */
+            chosen: components["schemas"]["ChangeEntity"][];
+            /** Rejected */
+            rejected: components["schemas"]["ChangeEntity"][];
+            /** Evidence */
+            evidence: components["schemas"]["DecisionEvidence"][];
+            /** Flags */
+            flags: components["schemas"]["DecisionFlag"][];
+        };
+        /** DecisionEdit */
+        DecisionEdit: {
+            /** Title */
+            title?: string | null;
+            /** Context */
+            context?: string | null;
+            /** Outcome */
+            outcome?: string | null;
+        };
+        /** DecisionEvidence */
+        DecisionEvidence: {
+            /** Claim Id */
+            claim_id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "supports" | "against";
+            /** Note */
+            note: string;
+            /** Added At */
+            added_at: string;
+            /** Replaced Claim Id */
+            replaced_claim_id?: string | null;
+            claim?: components["schemas"]["ClaimView"] | null;
+            /** Local */
+            local: boolean;
+            entity?: components["schemas"]["ChangeEntity"] | null;
+            /** Changed */
+            changed: boolean;
+            current?: components["schemas"]["ClaimView"] | null;
+            /** Change Id */
+            change_id?: string | null;
+        };
+        /** DecisionFlag */
+        DecisionFlag: {
+            /** Change Id */
+            change_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "evidence" | "chosen" | "rejected";
+            /** Claim Id */
+            claim_id?: string | null;
+            /** Flagged At */
+            flagged_at: string;
+            /** Detected At */
+            detected_at: string;
+            /** Summary */
+            summary: string;
+            /** Significance */
+            significance?: string | null;
+            entity?: components["schemas"]["ChangeEntity"] | null;
+        };
+        /** DecisionInput */
+        DecisionInput: {
+            /** Title */
+            title: string;
+            /** Context */
+            context?: string | null;
+            /** Outcome */
+            outcome?: string | null;
+            /** Chosen */
+            chosen?: string[];
+            /** Rejected */
+            rejected?: string[];
+            /** Evidence */
+            evidence?: components["schemas"]["EvidencePin"][];
+            /** Local Evidence */
+            local_evidence?: components["schemas"]["LocalEvidence"][];
+        };
+        /** DecisionLink */
+        DecisionLink: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+        };
+        /** DecisionOptionInput */
+        DecisionOptionInput: {
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "chosen" | "rejected";
+        };
+        /** DecisionPage */
+        DecisionPage: {
+            /** Items */
+            items: components["schemas"]["DecisionSummary"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            counts: components["schemas"]["DecisionCounts"];
+        };
+        /** DecisionStatusInput */
+        DecisionStatusInput: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "reaffirm" | "retire";
+        };
+        /** DecisionSummary */
+        DecisionSummary: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "needs_review" | "retired";
+            /** Flagged By Change Id */
+            flagged_by_change_id?: string | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Chosen Names */
+            chosen_names: string[];
+            /** Evidence Count */
+            evidence_count: number;
+            /** Chosen Count */
+            chosen_count: number;
+            /** Rejected Count */
+            rejected_count: number;
+            /** Open Flags */
+            open_flags: number;
+            /** Involvement */
+            involvement?: ("chosen" | "rejected" | "evidence")[];
         };
         /** DiscoverCandidate */
         DiscoverCandidate: {
@@ -804,6 +1211,47 @@ export interface components {
              * @default 0
              */
             connections: number;
+        };
+        /** EvidenceOption */
+        EvidenceOption: {
+            /** Claim Id */
+            claim_id: string;
+            /** Predicate */
+            predicate: string;
+            /** Value */
+            value?: unknown;
+            /** Origin */
+            origin: string;
+            /** State */
+            state: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            relation?: components["schemas"]["ClaimRelation"] | null;
+            /** Selected */
+            selected: boolean;
+        };
+        /** EvidenceOptions */
+        EvidenceOptions: {
+            entity: components["schemas"]["ChangeEntity"];
+            /** Items */
+            items: components["schemas"]["EvidenceOption"][];
+        };
+        /** EvidencePin */
+        EvidencePin: {
+            /** Claim Id */
+            claim_id: string;
+            /**
+             * Role
+             * @default supports
+             * @enum {string}
+             */
+            role: "supports" | "against";
+            /** Note */
+            note?: string | null;
         };
         /** GraphData */
         GraphData: {
@@ -948,6 +1396,19 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** LocalEvidence */
+        LocalEvidence: {
+            /** Text */
+            text: string;
+            /**
+             * Role
+             * @default supports
+             * @enum {string}
+             */
+            role: "supports" | "against";
+            /** Note */
+            note?: string | null;
+        };
         /** Overview */
         Overview: {
             /** Entities */
@@ -975,6 +1436,11 @@ export interface components {
              * @default 0
              */
             watches: number;
+            /**
+             * Decisions Needing Review
+             * @default 0
+             */
+            decisions_needing_review: number;
             /** By Type */
             by_type: {
                 [key: string]: number;
@@ -2225,6 +2691,405 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decisions: {
+        parameters: {
+            query?: {
+                status?: ("active" | "needs_review" | "retired")[];
+                entity?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_decision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_decision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_decision_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionStatusInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_decision_option: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionOptionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_decision_option: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_decision_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidencePin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_local_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalEvidence"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_decision_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evidence_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entity_decisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionSummary"][];
                 };
             };
             /** @description Validation Error */

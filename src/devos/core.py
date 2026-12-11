@@ -13,8 +13,10 @@ from uuid import uuid4
 
 ENTITY_TYPES = (
     "repository", "package", "tool", "hf_model", "hf_dataset", "paper",
-    "note", "topic", "collection",
+    "note", "topic", "collection", "decision",
 )
+# Decisions are created through DecisionService (decisions.py), which also writes their state.
+MANUAL_ADD_TYPES = tuple(t for t in ENTITY_TYPES if t != "decision")
 RELATIONS: dict[str, tuple[set[str], set[str]]] = {
     "source_repository": ({"package", "tool", "hf_model"}, {"repository"}),
     "implements": ({"repository"}, {"paper"}),
@@ -27,6 +29,8 @@ RELATIONS: dict[str, tuple[set[str], set[str]]] = {
     "tagged_with": (set(ENTITY_TYPES), {"topic"}),
     "mentions": (set(ENTITY_TYPES), set(ENTITY_TYPES)),
     "similar_to": (set(ENTITY_TYPES), set(ENTITY_TYPES)),
+    "decided_for": ({"decision"}, set(MANUAL_ADD_TYPES)),
+    "decided_against": ({"decision"}, set(MANUAL_ADD_TYPES)),
 }
 PREDICATES = {"name", "description", "canonical_url", "readme", "body", "metadata"}
 

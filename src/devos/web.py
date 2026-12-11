@@ -18,7 +18,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devos import __version__
 from devos.changes import ChangeService
-from devos.core import ENTITY_TYPES, RELATIONS, DevosError
+from devos.core import ENTITY_TYPES, MANUAL_ADD_TYPES, RELATIONS, DevosError
+from devos.decisions import DecisionService
 from devos.jobs import JobRunner
 from devos.ports import Transport
 from devos.imports import ImportService
@@ -157,6 +158,12 @@ class ChangeEntity(BaseModel):
     canonical_url: str | None = None
 
 
+class DecisionLink(BaseModel):
+    id: str
+    title: str
+    status: str
+
+
 class ChangeItem(BaseModel):
     id: str
     entity: ChangeEntity
@@ -171,6 +178,7 @@ class ChangeItem(BaseModel):
     new_claim_id: str | None = None
     detail: dict[str, Any]
     other: ChangeEntity | None = None
+    decisions: list[DecisionLink] = Field(default_factory=list)
 
 
 class ChangeCounts(BaseModel):
@@ -408,7 +416,143 @@ class Overview(BaseModel):
     queue: int = 0
     changes: int = 0
     watches: int = 0
+    decisions_needing_review: int = 0
     by_type: dict[str, int]
+
+
+DecisionStatus = Literal["active", "needs_review", "retired"]
+EvidenceRole = Literal["supports", "against"]
+
+
+class EvidencePin(InputModel):
+    claim_id: str = Field(min_length=1, max_length=100)
+    role: EvidenceRole = "supports"
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class LocalEvidence(InputModel):
+    text: str = Field(min_length=1, max_length=10000)
+    role: EvidenceRole = "supports"
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class DecisionInput(InputModel):
+    title: str = Field(min_length=1, max_length=500)
+    context: str | None = Field(default=None, max_length=100000)
+    outcome: str | None = Field(default=None, max_length=100000)
+    chosen: list[str] = Field(default_factory=list, max_length=100)
+    rejected: list[str] = Field(default_factory=list, max_length=100)
+    evidence: list[EvidencePin] = Field(default_factory=list, max_length=100)
+    local_evidence: list[LocalEvidence] = Field(default_factory=list, max_length=100)
+
+
+class DecisionEdit(InputModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    context: str | None = Field(default=None, max_length=100000)
+    outcome: str | None = Field(default=None, max_length=100000)
+
+
+class DecisionOptionInput(InputModel):
+    entity_id: str = Field(min_length=1, max_length=100)
+    kind: Literal["chosen", "rejected"]
+
+
+class DecisionStatusInput(InputModel):
+    action: Literal["reaffirm", "retire"]
+
+
+class DecisionCounts(BaseModel):
+    active: int
+    needs_review: int
+    retired: int
+
+
+class DecisionSummary(BaseModel):
+    id: str
+    title: str
+    status: DecisionStatus
+    flagged_by_change_id: str | None = None
+    reviewed_at: str | None = None
+    created_at: str
+    updated_at: str
+    chosen_names: list[str]
+    evidence_count: int
+    chosen_count: int
+    rejected_count: int
+    open_flags: int
+    involvement: list[Literal["chosen", "rejected", "evidence"]] = Field(default_factory=list)
+
+
+class DecisionPage(BaseModel):
+    items: list[DecisionSummary]
+    total: int
+    limit: int
+    offset: int
+    counts: DecisionCounts
+
+
+class ClaimRelation(BaseModel):
+    key: str
+    direction: str
+    other_id: str
+    other_name: str
+    other_type: str
+
+
+class ClaimView(BaseModel):
+    claim_id: str
+    predicate: str
+    value: Any = None
+    origin: str
+    state: str
+    source_url: str | None = None
+    observed_at: str | None = None
+    entity_id: str | None = None
+    relation: ClaimRelation | None = None
+
+
+class EvidenceOption(ClaimView):
+    selected: bool
+
+
+class EvidenceOptions(BaseModel):
+    entity: ChangeEntity
+    items: list[EvidenceOption]
+
+
+class DecisionEvidence(BaseModel):
+    claim_id: str
+    role: EvidenceRole
+    note: str
+    added_at: str
+    replaced_claim_id: str | None = None
+    claim: ClaimView | None = None
+    local: bool
+    entity: ChangeEntity | None = None
+    changed: bool
+    current: ClaimView | None = None
+    change_id: str | None = None
+
+
+class DecisionFlag(BaseModel):
+    change_id: str
+    reason: Literal["evidence", "chosen", "rejected"]
+    claim_id: str | None = None
+    flagged_at: str
+    detected_at: str
+    summary: str
+    significance: str | None = None
+    entity: ChangeEntity | None = None
+
+
+class DecisionDetail(DecisionSummary):
+    context: str
+    outcome: str
+    redirected_from: str | None = None
+    chosen: list[ChangeEntity]
+    rejected: list[ChangeEntity]
+    evidence: list[DecisionEvidence]
+    flags: list[DecisionFlag]
 
 
 class JobAccepted(BaseModel):
@@ -488,7 +632,7 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
 
     @app.get("/api/types", operation_id="types")
     def types() -> dict[str, list[str]]:
-        return {"entities": list(ENTITY_TYPES), "relations": list(RELATIONS), "adapters": ["github", "arxiv", "huggingface"]}
+        return {"entities": list(ENTITY_TYPES), "manual": list(MANUAL_ADD_TYPES), "relations": list(RELATIONS), "adapters": ["github", "arxiv", "huggingface"]}
 
     @app.get("/api/entities", response_model=EntityPage, operation_id="entities")
     def entities(q: str = Query(default="", max_length=500), type: str | None = None,
@@ -648,6 +792,72 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
         result = with_vault(apply)
         runner.wake()
         return result
+
+    def decisions(operation: Callable[[DecisionService], Any]) -> Any:
+        return with_vault(lambda service: operation(DecisionService(service.store)))
+
+    @app.get("/api/decisions", operation_id="decisions", response_model=DecisionPage)
+    def list_decisions(status: list[DecisionStatus] = Query(default=["needs_review", "active"]),
+                       entity: str | None = None, limit: int = Query(default=50, ge=1, le=200),
+                       offset: int = Query(default=0, ge=0)):
+        return decisions(lambda service: service.list_decisions(
+            statuses=tuple(dict.fromkeys(status)), entity_id=entity, limit=limit, offset=offset))
+
+    @app.post("/api/decisions", operation_id="create_decision", response_model=DecisionDetail, status_code=201)
+    def create_decision(body: DecisionInput):
+        return decisions(lambda service: service.create(
+            body.title, context=body.context, outcome=body.outcome, chosen=body.chosen, rejected=body.rejected,
+            evidence=[item.model_dump() for item in body.evidence],
+            local_evidence=[item.model_dump() for item in body.local_evidence]))
+
+    @app.get("/api/decisions/{decision_id}", operation_id="decision", response_model=DecisionDetail)
+    def decision(decision_id: str):
+        return decisions(lambda service: service.show(decision_id))
+
+    @app.patch("/api/decisions/{decision_id}", operation_id="edit_decision", response_model=DecisionDetail)
+    def edit_decision(decision_id: str, body: DecisionEdit):
+        return decisions(lambda service: service.edit(decision_id, title=body.title, context=body.context,
+                                                      outcome=body.outcome))
+
+    @app.post("/api/decisions/{decision_id}/status", operation_id="set_decision_status", response_model=DecisionDetail)
+    def set_decision_status(decision_id: str, body: DecisionStatusInput):
+        return decisions(lambda service: service.reaffirm(decision_id) if body.action == "reaffirm"
+                         else service.retire(decision_id))
+
+    @app.put("/api/decisions/{decision_id}/options", operation_id="set_decision_option", response_model=DecisionDetail)
+    def set_decision_option(decision_id: str, body: DecisionOptionInput):
+        return decisions(lambda service: service.set_option(decision_id, body.entity_id, body.kind))
+
+    @app.delete("/api/decisions/{decision_id}/options/{entity_id}", operation_id="remove_decision_option",
+                response_model=DecisionDetail)
+    def remove_decision_option(decision_id: str, entity_id: str):
+        return decisions(lambda service: service.remove_option(decision_id, entity_id))
+
+    @app.post("/api/decisions/{decision_id}/evidence", operation_id="add_decision_evidence",
+              response_model=DecisionDetail)
+    def add_decision_evidence(decision_id: str, body: EvidencePin):
+        return decisions(lambda service: service.add_evidence(decision_id, body.claim_id, role=body.role, note=body.note))
+
+    @app.post("/api/decisions/{decision_id}/local-evidence", operation_id="add_local_evidence",
+              response_model=DecisionDetail)
+    def add_local_evidence(decision_id: str, body: LocalEvidence):
+        return decisions(lambda service: service.add_local_evidence(decision_id, body.text, role=body.role,
+                                                                    note=body.note))
+
+    @app.delete("/api/decisions/{decision_id}/evidence/{claim_id}", operation_id="remove_decision_evidence",
+                response_model=DecisionDetail)
+    def remove_decision_evidence(decision_id: str, claim_id: str):
+        return decisions(lambda service: service.remove_evidence(decision_id, claim_id))
+
+    @app.get("/api/entities/{entity_id}/evidence-options", operation_id="evidence_options",
+             response_model=EvidenceOptions)
+    def evidence_options(entity_id: str):
+        return decisions(lambda service: service.evidence_options(entity_id))
+
+    @app.get("/api/entities/{entity_id}/decisions", operation_id="entity_decisions",
+             response_model=list[DecisionSummary])
+    def entity_decisions(entity_id: str):
+        return decisions(lambda service: service.decisions_for(entity_id))
 
     def run_import(operation: Callable[[ImportService], dict[str, Any]]) -> dict[str, Any]:
         store = SQLiteStore(path)

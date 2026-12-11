@@ -56,7 +56,10 @@ class VaultService:
                 "reviews": self.store.one("SELECT count(*) AS n FROM review_items WHERE state='open'")["n"],
                 "queue": ReadingQueue(self.store).list(limit=1)["total"],
                 "changes": self.store.one("SELECT count(*) AS n FROM change_events WHERE state='unread'")["n"],
-                "watches": self.store.one("SELECT count(*) AS n FROM watches WHERE enabled=1")["n"]}
+                "watches": self.store.one("SELECT count(*) AS n FROM watches WHERE enabled=1")["n"],
+                "decisions_needing_review": self.store.one(
+                    "SELECT count(*) AS n FROM decision_state s JOIN entities e ON e.id=s.decision_id "
+                    "WHERE s.status='needs_review' AND e.merged_into_id IS NULL")["n"]}
 
     def browse(self, *, query: str = "", entity_type: str | None = None, limit: int = 30, offset: int = 0) -> dict[str, Any]:
         if not 1 <= limit <= 100 or offset < 0 or (entity_type and entity_type not in ENTITY_TYPES):
@@ -165,6 +168,8 @@ class VaultService:
 
     def add(self, entity_type: str, name: str, *, description: str | None = None,
             url: str | None = None, body: str | None = None) -> dict[str, Any]:
+        if entity_type == "decision":
+            raise DevosError("invalid_input", "Record decisions with devos decide or the Decisions page.")
         if entity_type not in ENTITY_TYPES or not name.strip():
             raise DevosError("invalid_input", "A registered entity type and nonempty name are required.")
         url = safe_url(url) if url else None
@@ -244,7 +249,8 @@ class VaultService:
 
     def export(self, *, include_raw: bool = False) -> dict[str, Any]:
         tables = ("entity_types", "relation_types", "entities", "identifiers", "edges", "claims", "claim_observations",
-                  "sources", "snapshots", "review_items", "merge_events", "scope_heads", "watches", "change_events")
+                  "sources", "snapshots", "review_items", "merge_events", "scope_heads", "watches", "change_events",
+                  "decision_evidence", "decision_state", "decision_flags")
         # A consistent read snapshot; no write lock or half-exported target commits.
         self.store.execute("BEGIN")
         try:

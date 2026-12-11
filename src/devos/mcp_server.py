@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from devos import __version__
 from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.core import RELATIONS, DevosError, utcnow
+from devos.decisions import DecisionService
 from devos.navigator import NavigatorService
 from devos.ports import Storage
 from devos.queue import STATES, ReadingQueue
@@ -250,6 +251,46 @@ class AgentReader:
                               missing=[], changes=changes, total=result["total"], counts=result["counts"],
                               truncated=result["total"] > len(changes), state=state)
 
+    def get_decision(self, decision_id: str) -> dict[str, Any]:
+        result = DecisionService(self.store).show(decision_id)
+        facts: list[dict[str, Any]] = []
+        evidence = []
+        for item in result["evidence"]:
+            for role, claim_id in (("pinned", item["claim_id"]), ("current", (item["current"] or {}).get("claim_id"))):
+                if not claim_id or (role == "current" and claim_id == item["claim_id"]):
+                    continue
+                for claim in self.store.claims_with_provenance(claim_id=claim_id, state=None):
+                    fact = self._fact(claim, set(), text_offset=0, text_limit=SHORT_TEXT_LIMIT)
+                    fact.pop("selected")
+                    fact.update(evidence_role=item["role"], pin=role, entity_id=(item["entity"] or {}).get("id"))
+                    facts.append(fact)
+            evidence.append({"claim_id": item["claim_id"], "role": item["role"], "note": item["note"],
+                             "local": item["local"], "changed": item["changed"], "added_at": item["added_at"],
+                             "current_claim_id": (item["current"] or {}).get("claim_id"), "change_id": item["change_id"],
+                             "entity": self._brief(item["entity"]["id"]) if item["entity"] else None})
+        missing = [f"evidence {item['claim_id']} changed and was later removed from its source"
+                   for item in result["evidence"] if item["changed"] and not item["current"]]
+        ids = {result["id"], *(entity["id"] for entity in result["chosen"] + result["rejected"])}
+        decision = {key: result[key] for key in ("id", "title", "status", "context", "outcome", "created_at",
+                                                 "updated_at", "reviewed_at")}
+        return self._envelope(facts=facts, conflicts=self._conflicts(ids), missing=missing, decision=decision,
+                              chosen=[self._brief(entity["id"]) for entity in result["chosen"]],
+                              rejected=[self._brief(entity["id"]) for entity in result["rejected"]],
+                              evidence=evidence,
+                              flags=[{key: flag[key] for key in ("change_id", "reason", "summary", "detected_at")}
+                                     for flag in result["flags"]])
+
+    def decisions_for(self, entity_id: str, *, include_retired: bool = False) -> dict[str, Any]:
+        rows = DecisionService(self.store).decisions_for(entity_id)
+        if not include_retired:
+            rows = [row for row in rows if row["status"] != "retired"]
+        decisions = [{"id": row["id"], "title": row["title"], "status": row["status"],
+                      "involvement": row["involvement"], "chosen": row["chosen_names"],
+                      "evidence_count": row["evidence_count"], "open_flags": row["open_flags"],
+                      "updated_at": row["updated_at"]} for row in rows]
+        return self._envelope(facts=[], conflicts=self._conflicts({self.store.canonical_id(entity_id)}), missing=[],
+                              entity=self._brief(entity_id), decisions=decisions)
+
     # Envelope parts
 
     @staticmethod
@@ -457,6 +498,24 @@ def create_server(vault_path: str | Path) -> MCPServer:
         """
         return _reader_call(path, lambda r: r.list_changes(state=state, significance=significance,
                                                            entity_id=entity_id, limit=limit))
+
+    @server.tool(annotations=read_only)
+    def get_decision(decision_id: str) -> dict[str, Any]:
+        """A decision record: why the user chose something, the chosen and rejected items, and
+        the evidence it rests on. Each evidence claim is a fact with evidence_role (supports or
+        against) and pin (pinned = what the decision was based on, current = today's value when
+        the source has changed since). status needs_review means evidence or an option changed;
+        flags say what. Quote the reasoning with its evidence; reaffirming is a human action in devos.
+        """
+        return _reader_call(path, lambda r: r.get_decision(decision_id))
+
+    @server.tool(annotations=read_only)
+    def decisions_for(entity_id: str, include_retired: bool = False) -> dict[str, Any]:
+        """Decisions that involve an item: chose it, rejected it, or cite its evidence
+        (involvement). Decisions needing review come first. Use it before recommending or
+        replacing an item, to answer "did we already decide about this, and why?".
+        """
+        return _reader_call(path, lambda r: r.decisions_for(entity_id, include_retired=include_retired))
 
     @server.resource("devos://entity/{entity_id}", mime_type="application/json",
                      description="An entity with its facts, conflicts, and missing data, as get_entity returns it.")

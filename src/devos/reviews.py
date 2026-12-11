@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from devos.core import DevosError, canonical, digest, uid, utcnow
+from devos.decisions import follow_merge
 from devos.ports import Storage
 
 DECISIONS = ("merge", "keep_separate")
@@ -80,6 +81,7 @@ class ReviewService:
             self.store.execute("DELETE FROM watches WHERE entity_id=? AND EXISTS "
                                "(SELECT 1 FROM watches WHERE entity_id=? AND enabled=1)", (survivor, redirected))
             self.store.execute("UPDATE watches SET entity_id=? WHERE entity_id=?", (survivor, redirected))
+        follow_merge(self.store, survivor, redirected, mapping["claims"])
         now = utcnow()
         self.store.execute("UPDATE entities SET merged_into_id=?,updated_at=? WHERE id=?", (survivor, now, redirected))
         self.store.execute("DELETE FROM entity_search WHERE entity_id=?", (redirected,))
