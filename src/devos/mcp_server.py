@@ -28,6 +28,7 @@ from devos.decisions import DecisionService
 from devos.navigator import NavigatorService
 from devos.ports import Storage
 from devos.queue import STATES, ReadingQueue
+from devos.reports import ReportService
 from devos.reviews import ReviewService
 from devos.services import VaultService
 from devos.storage import SQLiteStore
@@ -291,6 +292,32 @@ class AgentReader:
         return self._envelope(facts=[], conflicts=self._conflicts({self.store.canonical_id(entity_id)}), missing=[],
                               entity=self._brief(entity_id), decisions=decisions)
 
+    def describe_report(self, report_id: str) -> dict[str, Any]:
+        result = ReportService(self.store).show(report_id)
+        facts: list[dict[str, Any]] = []
+        missing: list[str] = []
+        reasons = {"not_pinned": "a version was seen but not pinned", "not_seen": "its source was read before Devos "
+                   "kept versions; ask the user to run devos report refresh", "not_imported": "never imported",
+                   "manual": "a manual item with no source to ask"}
+        for item in result["items"]:
+            if item["latest"]:
+                for claim in self.store.claims_with_provenance(entity_id=item["entity"]["id"]):
+                    if claim["predicate"] == "revision" and claim["origin"] == "extracted":
+                        fact = self._fact(claim, set(), text_offset=0, text_limit=SHORT_TEXT_LIMIT)
+                        fact.pop("selected")
+                        fact["entity_id"] = item["entity"]["id"]
+                        facts.append(fact)
+            if item["status"] == "missing":
+                missing.append(f"no pinned version for {item['entity']['name']} ({item['entity']['id']}): "
+                               f"{reasons[item['missing_reason']]}")
+        items = [{"entity": self._brief(item["entity"]["id"]), "role": item["role"], "status": item["status"],
+                  "revision": item["revision"], "newest_seen": item["latest"], "pinned_at": item["pinned_at"],
+                  "fetch": item["fetch"]} for item in result["items"]]
+        report = {key: result[key] for key in ("id", "title", "description", "counts")}
+        return self._envelope(facts=facts, conflicts=self._conflicts({i["entity"]["id"] for i in result["items"]}),
+                              missing=missing, report=report, items=items,
+                              last_export=result["exports"][0] if result["exports"] else None)
+
     # Envelope parts
 
     @staticmethod
@@ -516,6 +543,14 @@ def create_server(vault_path: str | Path) -> MCPServer:
         replacing an item, to answer "did we already decide about this, and why?".
         """
         return _reader_call(path, lambda r: r.decisions_for(entity_id, include_retired=include_retired))
+
+    @server.tool(annotations=read_only)
+    def describe_report(report_id: str) -> dict[str, Any]:
+        """A pinned reproducibility report: each item with its role, pinned revision (commit SHA, Hugging
+        Face revision, or arXiv version), the newest revision seen, and how to fetch that exact version.
+        status is pinned, newer (a newer revision was seen since pinning), missing, or unversioned (notes,
+        decisions, packages). missing lists items a reader could not get at an exact version."""
+        return _reader_call(path, lambda r: r.describe_report(report_id))
 
     @server.resource("devos://entity/{entity_id}", mime_type="application/json",
                      description="An entity with its facts, conflicts, and missing data, as get_entity returns it.")

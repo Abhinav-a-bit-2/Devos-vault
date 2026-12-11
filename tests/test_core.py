@@ -54,7 +54,8 @@ class CoreTests(unittest.TestCase):
             def fetch(self, resource, url):
                 if "/contents/" in url:
                     raise DevosError("not_found", "Optional manifest is absent.")
-                filename = "readme.json" if resource.endswith("/readme") else "repository.json"
+                filename = "readme.json" if resource.endswith("/readme") else "commits.json" \
+                    if resource.endswith("/head") else "repository.json"
                 return Document(filename, (FIXTURES / filename).read_bytes(), "fresh", 200)
 
         batch = adapter.extract(adapter.discover("example/vectorkit"), FixtureFetcher())
@@ -62,7 +63,7 @@ class CoreTests(unittest.TestCase):
         golden = json.loads((FIXTURES / "github-normalized.json").read_text())
         self.assertEqual(json.loads(json.dumps(asdict(batch))), golden)
         self.assertEqual(batch.identifiers[0], ("github.com:repository", "101", "authoritative"))
-        self.assertEqual({f.predicate for f in batch.facts}, {"name", "canonical_url", "description", "metadata", "readme"})
+        self.assertEqual({f.predicate for f in batch.facts}, {"name", "canonical_url", "description", "metadata", "readme", "revision"})
 
 
 class ManualTests(VaultCase):
@@ -126,7 +127,7 @@ class ManualTests(VaultCase):
         self.assertNotIn("jobs", export["data"])
         self.assertNotIn("cache_scope", export["data"]["snapshots"][0])
         raw = self.vault.export(include_raw=True)
-        self.assertEqual(len(raw["data"]["artifacts"]), 2)
+        self.assertEqual(len(raw["data"]["artifacts"]), 3)  # metadata, README, head commit
         self.assertEqual(raw["data"]["entities"][0]["id"], entity_id)
         extraction_ids = {e["id"] for e in raw["data"]["extractions"]}
         self.assertTrue(all(c["attempt_id"] in extraction_ids for c in raw["data"]["claims"]))

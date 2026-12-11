@@ -82,6 +82,7 @@ class ReviewService:
                                "(SELECT 1 FROM watches WHERE entity_id=? AND enabled=1)", (survivor, redirected))
             self.store.execute("UPDATE watches SET entity_id=? WHERE entity_id=?", (survivor, redirected))
         follow_merge(self.store, survivor, redirected, mapping["claims"])
+        self.store.execute("UPDATE report_exports SET collection_id=? WHERE collection_id=?", (survivor, redirected))
         now = utcnow()
         self.store.execute("UPDATE entities SET merged_into_id=?,updated_at=? WHERE id=?", (survivor, now, redirected))
         self.store.execute("DELETE FROM entity_search WHERE entity_id=?", (redirected,))

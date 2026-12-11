@@ -3,7 +3,7 @@ import time
 
 from devos.core import DevosError, digest
 from devos.services import IngestService
-from tests.helpers import FakeTransport, OfflineTransport, REPO_URL, VaultCase, readme, repo, response
+from tests.helpers import FakeTransport, HEAD_URL, OfflineTransport, REPO_URL, VaultCase, readme, repo, response
 
 
 class IngestionTests(VaultCase):
@@ -63,10 +63,11 @@ class IngestionTests(VaultCase):
 
     def test_conditional_304_reuses_body_and_revalidates(self):
         entity_id, _, _ = self.ingest()
-        transport = FakeTransport({REPO_URL: response(status=304), REPO_URL + "/readme": response(status=304)})
+        transport = FakeTransport({REPO_URL: response(status=304), REPO_URL + "/readme": response(status=304),
+                                   HEAD_URL: response(status=304)})
         job = IngestService(self.store, transport=transport).ingest(["example/vectorkit"])
         self.assertEqual(job["state"], "complete", job)
-        self.assertEqual(self.count("artifacts"), 2)
+        self.assertEqual(self.count("artifacts"), 3)
         self.assertEqual(transport.calls[0][1]["If-None-Match"], '"fixture-v1"')
         self.assertTrue(all(s["freshness"] == "revalidated" for s in job["targets"][0]["result"]["scopes"]))
         self.assertEqual(self.store.entity(entity_id)["values"]["name"], "Example/VectorKit")
@@ -142,7 +143,7 @@ class IngestionTests(VaultCase):
         self.assertTrue(all(c["artifact_hash"] and c["source_url"] and c["observations"] for c in claims))
         description = next(c for c in claims if c["predicate"] == "description")
         self.assertEqual(json.loads(description["observations"][0]["locator_json"]), {"json_pointer": "/description"})
-        self.assertEqual(description["observations"][0]["producer_version"], "1.1.0")
+        self.assertEqual(description["observations"][0]["producer_version"], "1.2.0")
 
     def test_lease_reclamation_fences_old_worker(self):
         now = time.time()

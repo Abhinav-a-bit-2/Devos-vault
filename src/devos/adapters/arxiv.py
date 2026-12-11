@@ -63,9 +63,11 @@ class ArxivAdapter:
                     "doi": text(f"{ARXIV}doi"), "comment": text(f"{ARXIV}comment"),
                     "journal_ref": text(f"{ARXIV}journal_ref")}
         scope = "paper.metadata"
+        revision = {"kind": "arxiv_version", "id": versioned, "ref": None, "date": metadata["updated"] or None}
         facts = tuple(Fact(key, value, scope, {"xml_path": path}) for key, value, path in (
             ("name", title, "entry/title"), ("description", abstract, "entry/summary"),
             ("canonical_url", target.url, "entry/id"), ("metadata", metadata, "entry"),
+            ("revision", revision, "entry/id"),
         ))
         identifiers = [("arxiv", target.resource_key, "authoritative"), ("url", target.url, "alias")]
         if metadata["doi"]:

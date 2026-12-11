@@ -606,6 +606,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reports */
+        get: operations["reports"];
+        put?: never;
+        /** Create Report */
+        post: operations["create_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report */
+        get: operations["report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add Report Items */
+        put: operations["add_report_items"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/items/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pin Report Item */
+        put: operations["pin_report_item"];
+        post?: never;
+        /** Remove Report Item */
+        delete: operations["remove_report_item"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/pin-observed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pin Report Observed */
+        post: operations["pin_report_observed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Report */
+        post: operations["refresh_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Report */
+        post: operations["export_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/github-stars": {
         parameters: {
             query?: never;
@@ -1517,6 +1638,158 @@ export interface components {
             relation_key: string;
             /** Qualifiers Json */
             qualifiers_json?: string | null;
+        };
+        /** ReportCounts */
+        ReportCounts: {
+            /** Items */
+            items: number;
+            /** Pinned */
+            pinned: number;
+            /** Newer */
+            newer: number;
+            /** Missing */
+            missing: number;
+            /** Unversioned */
+            unversioned: number;
+        };
+        /** ReportDetail */
+        ReportDetail: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Redirected From */
+            redirected_from?: string | null;
+            /** Items */
+            items: components["schemas"]["ReportItem"][];
+            counts: components["schemas"]["ReportCounts"];
+            /** Exports */
+            exports: components["schemas"]["ReportExportRecord"][];
+        };
+        /** ReportExport */
+        ReportExport: {
+            export: components["schemas"]["ReportExportRecord"];
+            /** Markdown */
+            markdown: string;
+            /** Json Text */
+            json_text: string;
+        };
+        /** ReportExportRecord */
+        ReportExportRecord: {
+            /** Id */
+            id: string;
+            /** Collection Id */
+            collection_id: string;
+            /** Created At */
+            created_at: string;
+            /** Json Sha256 */
+            json_sha256: string;
+            /** Markdown Sha256 */
+            markdown_sha256: string;
+            /** Item Count */
+            item_count: number;
+            /** Missing Count */
+            missing_count: number;
+        };
+        /** ReportFetch */
+        ReportFetch: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "command" | "link";
+            /** Value */
+            value: string;
+        };
+        /** ReportInput */
+        ReportInput: {
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+        };
+        /** ReportItem */
+        ReportItem: {
+            entity: components["schemas"]["ChangeEntity"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "paper" | "code" | "model" | "dataset" | "note" | "decision";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pinned" | "newer" | "missing" | "unversioned";
+            /** Missing Reason */
+            missing_reason?: ("not_pinned" | "not_seen" | "not_imported" | "manual") | null;
+            revision?: components["schemas"]["ReportRevision"] | null;
+            latest?: components["schemas"]["ReportRevision"] | null;
+            /** Pinned At */
+            pinned_at?: string | null;
+            fetch?: components["schemas"]["ReportFetch"] | null;
+        };
+        /** ReportItemsInput */
+        ReportItemsInput: {
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Revision */
+            revision?: string | null;
+        };
+        /** ReportPinInput */
+        ReportPinInput: {
+            /** Revision */
+            revision?: string | null;
+            /**
+             * Offline
+             * @default false
+             */
+            offline: boolean;
+        };
+        /** ReportRefresh */
+        ReportRefresh: {
+            /** Report Id */
+            report_id: string;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Job Ids */
+            job_ids: string[];
+        };
+        /** ReportRevision */
+        ReportRevision: {
+            /** Kind */
+            kind: string;
+            /** Id */
+            id: string;
+            /** Ref */
+            ref?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Source */
+            source?: ("observed" | "explicit") | null;
+            /**
+             * Verified
+             * @default true
+             */
+            verified: boolean;
+            /** Observed At */
+            observed_at?: string | null;
+        };
+        /** ReportSummary */
+        ReportSummary: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Updated At */
+            updated_at: string;
+            counts: components["schemas"]["ReportCounts"];
+            /** Last Export At */
+            last_export_at?: string | null;
         };
         /** Review */
         Review: {
@@ -3090,6 +3363,286 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DecisionSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSummary"][];
+                };
+            };
+        };
+    };
+    create_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_report_items: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportItemsInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_report_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportPinInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_report_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_report_observed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRefresh"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportExport"];
                 };
             };
             /** @description Validation Error */

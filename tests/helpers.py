@@ -13,6 +13,8 @@ from devos.storage import SQLiteStore
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPO_URL = "https://api.github.com/repos/example/vectorkit"
+HEAD_URL = REPO_URL + "/commits?sha=main&per_page=1"
+HEAD_SHA = "3f2a9c1e5b7d4a6f8e0c2b4d6f8a0c2e4b6d8f0a"
 
 
 def response(value=None, *, status=200, headers=None):
@@ -22,6 +24,10 @@ def response(value=None, *, status=200, headers=None):
 
 def repo(**changes):
     return {**json.loads((FIXTURES / "repository.json").read_text()), **changes}
+
+
+def commits(sha=HEAD_SHA, date="2026-11-30T09:20:00Z"):
+    return [{"sha": sha, "commit": {"committer": {"date": date}, "message": "fixture"}}]
 
 
 def readme(text="Vector search for local vaults."):
@@ -66,6 +72,7 @@ class VaultCase(unittest.TestCase):
         transport = FakeTransport({
             REPO_URL: response(repo() if metadata is None else metadata),
             REPO_URL + "/readme": response(readme(text)),
+            HEAD_URL: response(commits()),
         })
         job = IngestService(self.store, transport=transport).ingest(["example/vectorkit"], **kwargs)
         self.assertEqual(job["state"], "complete", job)

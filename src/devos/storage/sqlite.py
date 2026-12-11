@@ -14,10 +14,10 @@ from typing import Any, Iterator
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError, canonical, uid, utcnow
 
 APPLICATION_ID = 0x44564F53
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 # Each step upgrades the vault from the previous version. 001 is the base schema.
 MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql", 4: "004_change_inbox.sql",
-              5: "005_decisions.sql"}
+              5: "005_decisions.sql", 6: "006_reports.sql"}
 
 
 def _migration(name: str) -> str:

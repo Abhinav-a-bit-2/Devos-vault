@@ -35,6 +35,9 @@ class MCPFixtures(VaultCase):
         self.vault.link(self.repo_id, "depends_on", self.package)
         self.app = self.vault.add("repository", "Search app", url="https://github.com/example/app")["id"]
         self.vault.link(self.app, "depends_on", self.repo_id)
+        from devos.reports import ReportService
+        reports = ReportService(self.store)
+        self.report_id = reports.add(reports.create("Repro")["id"], [self.package])["id"]
         self.store.close()
         # Every agent read goes through a read-only connection, as in production.
         self.store = SQLiteStore(self.path, read_only=True)
@@ -250,7 +253,7 @@ class MCPProtocolTests(MCPFixtures):
         tools, instructions = asyncio.run(run())
         self.assertEqual({t.name for t in tools}, {"search", "get_entity", "get_evidence", "neighbors",
                                                    "downstream_impact", "list_reviews", "reading_queue", "list_changes",
-                                                   "paper_trail", "get_decision", "decisions_for"})
+                                                   "paper_trail", "get_decision", "decisions_for", "describe_report"})
         for tool in tools:
             self.assertTrue(tool.annotations.read_only_hint, tool.name)
             self.assertFalse(tool.annotations.destructive_hint, tool.name)
@@ -266,6 +269,7 @@ class MCPProtocolTests(MCPFixtures):
             "downstream_impact": {"entity_id": self.package},
             "list_reviews": {},
             "paper_trail": {"paper_id": self.store.one("SELECT entity_id FROM identifiers WHERE namespace='arxiv'")["entity_id"]},
+            "describe_report": {"report_id": self.report_id},
         }
         for tool, arguments in calls.items():
             result = self.call(tool, arguments)

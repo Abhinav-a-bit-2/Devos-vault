@@ -62,6 +62,9 @@ devos changes --unread
 devos changes show CHANGE_ID
 devos trail PAPER_ID               # code, models, and datasets for a paper
 devos discover PAPER_ID --import   # import Hugging Face items tagged with it
+devos report new "December baseline" # a pinned reproducibility report
+devos report add REPORT_ID ITEM_ID ...
+devos report export REPORT_ID --markdown report.md --json report.json
 devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 ```
 
@@ -80,6 +83,10 @@ Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos
 ## From paper to code
 
 `devos trail PAPER_ID`, or the **From paper to code** panel on a paper, lists the repositories, models, and datasets linked to a paper. Each link is labelled confirmed, author linked, or mentioned from its evidence, and gaps such as "no implementation found" are listed. `devos discover PAPER_ID` finds Hugging Face models and datasets tagged with the paper's arXiv ID so you can import them. See [docs/navigator.md](docs/navigator.md).
+
+## Pinned reproducibility reports
+
+A report collects the papers, code, models, and datasets behind a result, each pinned to the exact version you used: a commit SHA for GitHub (Devos now records the default branch's head commit on every import), a revision for Hugging Face, and a versioned ID for arXiv. Items without a pinned version are highlighted. `devos report export` writes Markdown anyone can follow and JSON for scripts. The web app has a Reports page. See [docs/reports.md](docs/reports.md).
 
 ## Agent access (MCP)
 

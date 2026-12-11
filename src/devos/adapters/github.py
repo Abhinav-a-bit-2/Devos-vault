@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from typing import Any
+from urllib.parse import quote
 
 from devos.adapters.dependencies import package_json, requirements
 from devos.core import Batch, Descriptor, DevosError, Fact, Reference, Scope, Target, github_slug
@@ -13,8 +15,32 @@ from devos.ports import Document, Fetcher
 from devos.adapters.references import text_references
 
 
+def commit_revision(item: Any, ref: Any = None) -> dict[str, Any]:
+    """A revision value from one GitHub commit object (list or single-commit response)."""
+    try:
+        sha = item["sha"]
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError
+        commit = item.get("commit") or {}
+        date = (commit.get("committer") or {}).get("date") or (commit.get("author") or {}).get("date")
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise DevosError("invalid_payload", "GitHub returned an invalid commit.") from None
+    return {"kind": "git_commit", "id": sha, "ref": ref if isinstance(ref, str) else None,
+            "date": date if isinstance(date, str) else None}
+
+
+def head_revision(document: Document, ref: Any = None) -> dict[str, Any]:
+    try:
+        items = json.loads(document.body)
+    except (ValueError, UnicodeError):
+        raise DevosError("invalid_payload", "GitHub returned malformed JSON.") from None
+    if not isinstance(items, list) or not items:
+        raise DevosError("not_found", "GitHub returned no commit for the default branch.")
+    return commit_revision(items[0], ref)
+
+
 class GitHubAdapter:
-    descriptor = Descriptor("github", "1.1.0", input_kinds=("repository_url", "repository_slug"),
+    descriptor = Descriptor("github", "1.2.0", input_kinds=("repository_url", "repository_slug"),
                             output_types=("repository",), credential_env="GITHUB_TOKEN")
 
     def match(self, value: str) -> int:
@@ -57,13 +83,22 @@ class GitHubAdapter:
             except DevosError as exc:
                 if exc.code != "not_found":
                     warnings.append(f"repository.{filename}: {exc.code}")
-        result = self.normalize(target, metadata, raw, readme, manifests)
+        head = None
+        branch = raw.get("default_branch")
+        if isinstance(branch, str) and branch:
+            # The list endpoint with per_page=1 returns the branch head without the commit's file patches.
+            try:
+                head = fetcher.fetch(f"{slug}/head", f"https://api.github.com/repos/{canonical_slug}/commits"
+                                     f"?sha={quote(branch, safe='')}&per_page=1")
+            except DevosError as exc:
+                warnings.append(f"repository.head: {exc.code}")
+        result = self.normalize(target, metadata, raw, readme, manifests, head)
         return Batch(result.entity_type, result.identifiers, result.facts, result.scopes,
                      tuple(warnings) + result.warnings, result.references)
 
     def normalize(self, target: Target, metadata: Document, raw: dict[str, Any],
                   readme: Document | None = None,
-                  manifests: dict[str, Document] | None = None) -> Batch:
+                  manifests: dict[str, Document] | None = None, head: Document | None = None) -> Batch:
         """Map parsed source data to canonical candidates without network or vault access."""
         try:
             if raw.get("private") is True:
@@ -105,6 +140,13 @@ class GitHubAdapter:
         except DevosError as exc:
             # An unavailable README is an omitted scope, not evidence to erase old text.
             warnings.append(f"repository.readme: {exc.code}")
+        if head is not None:
+            try:
+                facts.append(Fact("revision", head_revision(head, raw.get("default_branch")), "repository.head",
+                                  {"json_pointer": "/0/sha"}))
+                scopes.append(Scope("repository.head", head.snapshot_id, True, head.freshness))
+            except DevosError as exc:
+                warnings.append(f"repository.head: {exc.code}")
         manifest_refs: list[Reference] = []
         for filename, parser, manifest_scope in (
             ("requirements.txt", requirements, "repository.requirements"),
