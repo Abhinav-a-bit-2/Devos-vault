@@ -36,6 +36,12 @@ def parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="Run the local web interface and API")
     serve.add_argument("--host", choices=("127.0.0.1", "localhost", "::1"), default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
+    demo = commands.add_parser("demo", help="Build a sample vault offline and open it in the web app")
+    demo.add_argument("--path", type=Path, default=None,
+                      help="Demo vault file (default ~/.devos/demo.sqlite3); your own vault is never used")
+    demo.add_argument("--reset", action="store_true", help="Rebuild the demo vault from scratch")
+    demo.add_argument("--no-serve", action="store_true", help="Build the vault and exit")
+    demo.add_argument("--port", type=int, default=8765)
     mcp = commands.add_parser("mcp", help="Serve read-only agent access over MCP on stdio (needs the mcp extra)")
     mcp.add_argument("--vault", default=argparse.SUPPRESS, help="SQLite vault path (same as the global --vault)")
     add = commands.add_parser("add", help="Create a manual entity")
@@ -554,6 +560,47 @@ def _remove_vault(path: Path) -> None:
             candidate.unlink()
 
 
+def _demo(args: argparse.Namespace) -> int:
+    from devos import demo
+
+    path = (args.path or demo.DEFAULT_PATH).expanduser().resolve()
+    if path == Path(args.vault).expanduser().resolve():
+        raise DevosError("invalid_input", "The demo needs its own file; choose a --path that is not your vault.")
+    if not args.no_serve:
+        try:
+            import uvicorn
+            from devos.web import create_app
+        except ImportError:
+            raise DevosError("web_unavailable", "Install the web extra: pip install 'devos-vault[web]'.") from None
+        if not 1 <= args.port <= 65535:
+            raise DevosError("invalid_input", "Port must be from 1 to 65535.")
+    if args.reset and path.exists():
+        demo.remove_demo_vault(path)
+    if path.exists():
+        if not demo.is_demo_vault(path):
+            raise DevosError("invalid_input", f"{path} exists and is not a Devos demo vault; choose another --path.")
+        result: dict[str, Any] = {"vault": str(path), "status": "existing"}
+        message = f"Using the demo vault at {path} (rebuild it with --reset)."
+    else:
+        if not args.json:
+            print("Building a demo vault offline (about 10 seconds; arXiv requests are paced even when simulated)...",
+                  flush=True)
+        result = {**demo.build(path), "status": "created"}
+        message = (f"Built a demo vault at {path}: {result['items']} imported items, "
+                   f"{result['changes']} changes in the inbox. This is sample data; your own vault was not touched.")
+    if args.no_serve:
+        if args.json:
+            _emit(result, True)
+        else:
+            print(message)
+        return 0
+    print(message)
+    print(f"Devos demo: http://127.0.0.1:{args.port}  (Ctrl+C to stop)")
+    uvicorn.run(create_app(path, transport=demo.serving_transport()), host="127.0.0.1", port=args.port,
+                log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     store = None
@@ -569,6 +616,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Devos: http://{args.host}:{args.port}")
             uvicorn.run(create_app(args.vault), host=args.host, port=args.port)
             return 0
+        if args.command == "demo":
+            return _demo(args)
         if args.command == "mcp":
             try:
                 import mcp.server.mcpserver  # noqa: F401

@@ -14,6 +14,7 @@ from datetime import timezone
 from typing import Any
 from urllib.parse import urlsplit
 
+from devos import __version__
 from devos.core import DevosError, uid
 from devos.ports import Document, Response, Storage, Transport
 
@@ -148,7 +149,7 @@ class SnapshotFetcher:
                 return self._cached(cached, resource_key, url)
             raise DevosError("rate_limited", "Provider cooldown is active; resume the job after its deadline.", retry_at=deadline)
 
-        headers = {"Accept": "application/atom+xml" if self.adapter == "arxiv" else "application/json", "User-Agent": "devos-vault/0.3.0"}
+        headers = {"Accept": "application/atom+xml" if self.adapter == "arxiv" else "application/json", "User-Agent": f"devos-vault/{__version__}"}
         if self.adapter == "github":
             headers.update({"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"})
         if self.token:

@@ -59,7 +59,9 @@ def run() -> None:
             "assert c.get('/api/overview').json()['entities']==0; c.__exit__(None,None,None)"
         )], cwd=tmp, env=env, capture_output=True, text=True)
         assert web_probe.returncode == 0, web_probe.stderr + web_probe.stdout
-    print("Installed wheel: CLI, provider fixture, replay, migrations, and web API/assets passed.")
+        demo = cli("demo", "--no-serve", "--path", str(Path(tmp) / "demo.sqlite3"))
+        assert demo["status"] == "created" and demo["changes"] > 0, demo
+    print("Installed wheel: CLI, provider fixture, replay, migrations, web API/assets, and demo passed.")
 
 
 if __name__ == "__main__":
