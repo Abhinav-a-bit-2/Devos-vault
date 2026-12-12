@@ -32,6 +32,7 @@ First release published to PyPI. The vault schema goes from version 2 to version
 
 ### Fixed
 
+- The sidebar showed version 0.3 whatever was installed; it now reads the package version at build time.
 - Sidebar clipping on short and tablet-width screens.
 - Windows test runs no longer fail on vault files that are still open during cleanup.
 
