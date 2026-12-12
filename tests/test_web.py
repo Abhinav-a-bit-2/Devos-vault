@@ -43,7 +43,7 @@ class WebTests(VaultCase):
             self.assertEqual(client.get(f"/api/impact/{package['id']}").json()["nodes"][1]["id"], repository["id"])
             export = client.get("/api/export")
             self.assertIn("attachment", export.headers["content-disposition"])
-            self.assertEqual(export.json()["schema_version"], 7)
+            self.assertEqual(export.json()["schema_version"], 8)
 
     def test_cross_origin_requests_and_dns_rebinding_are_rejected(self):
         with self.client() as client:

@@ -13,10 +13,14 @@ from uuid import uuid4
 
 ENTITY_TYPES = (
     "repository", "package", "tool", "hf_model", "hf_dataset", "paper",
-    "note", "topic", "collection", "decision",
+    "note", "topic", "collection", "decision", "project", "experiment",
 )
-# Decisions are created through DecisionService (decisions.py), which also writes their state.
-MANUAL_ADD_TYPES = tuple(t for t in ENTITY_TYPES if t != "decision")
+# Decisions, projects, and experiments have their own services (decisions.py, projects.py,
+# experiments.py), which also write their state.
+SERVICE_TYPES = frozenset({"decision", "project", "experiment"})
+MANUAL_ADD_TYPES = tuple(t for t in ENTITY_TYPES if t not in SERVICE_TYPES)
+# What an experiment can point at: the data, models, and code it used.
+EXPERIMENT_INPUTS = {"repository", "package", "tool", "hf_model", "hf_dataset", "paper"}
 RELATIONS: dict[str, tuple[set[str], set[str]]] = {
     "source_repository": ({"package", "tool", "hf_model"}, {"repository"}),
     "implements": ({"repository"}, {"paper"}),
@@ -31,6 +35,7 @@ RELATIONS: dict[str, tuple[set[str], set[str]]] = {
     "similar_to": (set(ENTITY_TYPES), set(ENTITY_TYPES)),
     "decided_for": ({"decision"}, set(MANUAL_ADD_TYPES)),
     "decided_against": ({"decision"}, set(MANUAL_ADD_TYPES)),
+    "experiment_uses": ({"experiment"}, EXPERIMENT_INPUTS),
 }
 # revision: the exact version a source showed when it was read (commit SHA, HF revision, arXiv version).
 # It describes an observation, not a new entity (docs/roadmap.md, F2).

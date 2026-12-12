@@ -778,6 +778,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects */
+        get: operations["projects"];
+        put?: never;
+        /** Create Project */
+        post: operations["create_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Home */
+        get: operations["project"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Project */
+        patch: operations["edit_project"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Project */
+        post: operations["archive_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Items */
+        get: operations["project_items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add Project Members */
+        put: operations["add_project_members"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/members/{entity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Project Member */
+        delete: operations["remove_project_member"];
+        options?: never;
+        head?: never;
+        /** Edit Project Member */
+        patch: operations["edit_project_member"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Timeline */
+        get: operations["project_timeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/entities/{entity_id}/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entity Projects */
+        get: operations["entity_projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Experiments */
+        get: operations["experiments"];
+        put?: never;
+        /** Create Experiment */
+        post: operations["create_experiment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/experiments/{experiment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Experiment */
+        get: operations["experiment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Experiment */
+        patch: operations["edit_experiment"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -813,6 +988,19 @@ export interface components {
             queue?: ("to_read" | "reading" | "done") | null;
             /** Priority */
             priority?: ("high" | "normal" | "low") | null;
+            /** Project */
+            project?: string | null;
+        };
+        /** Brief */
+        Brief: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name: string;
+            /** Canonical Url */
+            canonical_url?: string | null;
         };
         /** BundleCreated */
         BundleCreated: {
@@ -1054,6 +1242,19 @@ export interface components {
             entity_id?: string | null;
             relation?: components["schemas"]["ClaimRelation"] | null;
         };
+        /** CodeRef */
+        CodeRef: {
+            repository?: components["schemas"]["Brief"] | null;
+            /** Commit */
+            commit?: string | null;
+        };
+        /** CodeRefInput */
+        CodeRefInput: {
+            /** Repository Id */
+            repository_id?: string | null;
+            /** Commit */
+            commit?: string | null;
+        };
         /** DecisionCounts */
         DecisionCounts: {
             /** Active */
@@ -1180,6 +1381,8 @@ export interface components {
             evidence?: components["schemas"]["EvidencePin"][];
             /** Local Evidence */
             local_evidence?: components["schemas"]["LocalEvidence"][];
+            /** Project */
+            project?: string | null;
         };
         /** DecisionLink */
         DecisionLink: {
@@ -1357,6 +1560,25 @@ export interface components {
             /** Body */
             body?: string | null;
         };
+        /** EntityMembership */
+        EntityMembership: {
+            /** Entity Id */
+            entity_id: string;
+            /** Role */
+            role?: ("source" | "reference" | "output") | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Tags */
+            tags?: string[];
+            /** Added At */
+            added_at: string;
+            /** Added By */
+            added_by: string;
+            project: components["schemas"]["ProjectRef"];
+        };
         /** EntityPage */
         EntityPage: {
             /** Items */
@@ -1367,6 +1589,11 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+            /**
+             * Outside
+             * @default 0
+             */
+            outside: number;
         };
         /** EntitySummary */
         EntitySummary: {
@@ -1393,6 +1620,8 @@ export interface components {
              * @default 0
              */
             connections: number;
+            /** In Project */
+            in_project?: boolean | null;
         };
         /** EvidenceOption */
         EvidenceOption: {
@@ -1435,6 +1664,132 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** ExperimentDetail */
+        ExperimentDetail: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "running" | "completed" | "failed";
+            /** Objective */
+            objective: string;
+            /** Result */
+            result: string;
+            /** Metrics */
+            metrics: components["schemas"]["MetricRow"][];
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Hypothesis */
+            hypothesis: string;
+            /** Setup */
+            setup: string;
+            /** Environment */
+            environment: string;
+            /** Conclusion */
+            conclusion: string;
+            /** Derived Result */
+            derived_result: boolean;
+            /** Artifacts */
+            artifacts: string[];
+            code_ref?: components["schemas"]["CodeRef"] | null;
+            /** Uses */
+            uses: components["schemas"]["Brief"][];
+            /** Projects */
+            projects: components["schemas"]["ProjectRef"][];
+        };
+        /** ExperimentEdit */
+        ExperimentEdit: {
+            /** Title */
+            title?: string | null;
+            /** Objective */
+            objective?: string | null;
+            /** Hypothesis */
+            hypothesis?: string | null;
+            /** Setup */
+            setup?: string | null;
+            /** Environment */
+            environment?: string | null;
+            /** Result */
+            result?: string | null;
+            /** Conclusion */
+            conclusion?: string | null;
+            /** Status */
+            status?: ("planned" | "running" | "completed" | "failed") | null;
+            /** Metrics */
+            metrics?: components["schemas"]["MetricRow"][] | null;
+            /** Artifacts */
+            artifacts?: string[] | null;
+            code_ref?: components["schemas"]["CodeRefInput"] | null;
+            /** Uses */
+            uses?: string[];
+        };
+        /** ExperimentInput */
+        ExperimentInput: {
+            /** Title */
+            title: string;
+            /** Project */
+            project?: string | null;
+            /** Objective */
+            objective?: string | null;
+            /** Hypothesis */
+            hypothesis?: string | null;
+            /** Setup */
+            setup?: string | null;
+            /** Environment */
+            environment?: string | null;
+            /** Result */
+            result?: string | null;
+            /** Conclusion */
+            conclusion?: string | null;
+            /** Status */
+            status?: ("planned" | "running" | "completed" | "failed") | null;
+            /** Metrics */
+            metrics?: components["schemas"]["MetricRow"][] | null;
+            /** Artifacts */
+            artifacts?: string[] | null;
+            code_ref?: components["schemas"]["CodeRefInput"] | null;
+            /** Uses */
+            uses?: string[];
+        };
+        /** ExperimentList */
+        ExperimentList: {
+            /** Items */
+            items: components["schemas"]["ExperimentSummary"][];
+            /** Total */
+            total: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+        };
+        /** ExperimentSummary */
+        ExperimentSummary: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "running" | "completed" | "failed";
+            /** Objective */
+            objective: string;
+            /** Result */
+            result: string;
+            /** Metrics */
+            metrics: components["schemas"]["MetricRow"][];
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
         /** GraphData */
         GraphData: {
             /** Nodes */
@@ -1454,6 +1809,8 @@ export interface components {
             name: string;
             /** Canonical Url */
             canonical_url?: string | null;
+            /** In Project */
+            in_project?: boolean | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1483,6 +1840,8 @@ export interface components {
             name: string;
             /** Canonical Url */
             canonical_url?: string | null;
+            /** In Project */
+            in_project?: boolean | null;
             /** Depth */
             depth: number;
         };
@@ -1527,6 +1886,8 @@ export interface components {
              * @default false
              */
             replay: boolean;
+            /** Project */
+            project?: string | null;
         };
         /** JobAccepted */
         JobAccepted: {
@@ -1603,6 +1964,80 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** MemberEdit */
+        MemberEdit: {
+            /** Role */
+            role?: ("source" | "reference" | "output") | null;
+            /**
+             * Clear Role
+             * @default false
+             */
+            clear_role: boolean;
+            /** Note */
+            note?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+        };
+        /** MemberRemove */
+        MemberRemove: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** MemberRemoved */
+        MemberRemoved: {
+            project: components["schemas"]["ProjectSummary"];
+            /** Removed */
+            removed: string;
+        };
+        /** MembersAdded */
+        MembersAdded: {
+            project: components["schemas"]["ProjectSummary"];
+            /** Added */
+            added: string[];
+            /** Already */
+            already: string[];
+        };
+        /** MembersInput */
+        MembersInput: {
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Role */
+            role?: ("source" | "reference" | "output") | null;
+            /** Note */
+            note?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+        };
+        /** Membership */
+        Membership: {
+            /** Entity Id */
+            entity_id: string;
+            /** Role */
+            role?: ("source" | "reference" | "output") | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Tags */
+            tags?: string[];
+            /** Added At */
+            added_at: string;
+            /** Added By */
+            added_by: string;
+        };
+        /** MetricRow */
+        MetricRow: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number | string;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+        };
         /** Overview */
         Overview: {
             /** Entities */
@@ -1635,10 +2070,185 @@ export interface components {
              * @default 0
              */
             decisions_needing_review: number;
+            /**
+             * Projects
+             * @default 0
+             */
+            projects: number;
             /** By Type */
             by_type: {
                 [key: string]: number;
             };
+        };
+        /** ProjectArchive */
+        ProjectArchive: {
+            /** Archived */
+            archived: boolean;
+        };
+        /** ProjectCounts */
+        ProjectCounts: {
+            /** Members */
+            members: number;
+            /** Research */
+            research: number;
+            /** Decisions */
+            decisions: number;
+            /** Experiments */
+            experiments: number;
+            /** Reading */
+            reading: number;
+        };
+        /** ProjectDecision */
+        ProjectDecision: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "needs_review" | "retired";
+            /** Flagged By Change Id */
+            flagged_by_change_id?: string | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Chosen Names */
+            chosen_names: string[];
+            /** Evidence Count */
+            evidence_count: number;
+            /** Chosen Count */
+            chosen_count: number;
+            /** Rejected Count */
+            rejected_count: number;
+            /** Open Flags */
+            open_flags: number;
+            /** Involvement */
+            involvement?: ("chosen" | "rejected" | "evidence")[];
+            membership: components["schemas"]["Membership"];
+        };
+        /** ProjectEdit */
+        ProjectEdit: {
+            /** Name */
+            name?: string | null;
+            /** Goal */
+            goal?: string | null;
+            /** Color */
+            color?: ("blue" | "green" | "amber" | "purple" | "rose" | "teal" | "slate") | null;
+        };
+        /** ProjectHome */
+        ProjectHome: {
+            project: components["schemas"]["ProjectSummary"];
+            /** Decisions */
+            decisions: components["schemas"]["ProjectDecision"][];
+            /** Experiments */
+            experiments: components["schemas"]["ExperimentSummary"][];
+            timeline: components["schemas"]["Timeline"];
+        };
+        /** ProjectInput */
+        ProjectInput: {
+            /** Name */
+            name: string;
+            /** Goal */
+            goal?: string | null;
+            /** Color */
+            color?: ("blue" | "green" | "amber" | "purple" | "rose" | "teal" | "slate") | null;
+        };
+        /** ProjectItem */
+        ProjectItem: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key: string;
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Canonical Url */
+            canonical_url?: string | null;
+            /** In Project */
+            in_project: boolean;
+            membership?: components["schemas"]["Membership"] | null;
+            status?: components["schemas"]["QueueStatus"] | null;
+        };
+        /** ProjectItems */
+        ProjectItems: {
+            /** Items */
+            items: components["schemas"]["ProjectItem"][];
+            /** Total */
+            total: number;
+            /** Outside */
+            outside: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "project" | "related" | "vault";
+            /**
+             * Panel
+             * @enum {string}
+             */
+            panel: "research" | "reading";
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            } | null;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** ProjectList */
+        ProjectList: {
+            /** Items */
+            items: components["schemas"]["ProjectSummary"][];
+            /** Archived Count */
+            archived_count: number;
+        };
+        /** ProjectRef */
+        ProjectRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Status */
+            status?: string | null;
+            /** Color */
+            color?: string | null;
+        };
+        /** ProjectSummary */
+        ProjectSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Goal */
+            goal: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "archived";
+            /** Color */
+            color: string;
+            /** Sort Order */
+            sort_order: number;
+            /** Archived At */
+            archived_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Last Activity At */
+            last_activity_at?: string | null;
+            counts: components["schemas"]["ProjectCounts"];
         };
         /** QueueInput */
         QueueInput: {
@@ -1964,6 +2574,47 @@ export interface components {
             queue?: ("to_read" | "reading" | "done") | null;
             /** Priority */
             priority?: ("high" | "normal" | "low") | null;
+            /** Project */
+            project?: string | null;
+        };
+        /** Timeline */
+        Timeline: {
+            /** Items */
+            items: components["schemas"]["TimelineEntry"][];
+            /** Total */
+            total: number;
+            /** Next */
+            next?: number | null;
+        };
+        /** TimelineEntity */
+        TimelineEntity: {
+            /** Id */
+            id: string;
+            /** Type Key */
+            type_key?: string | null;
+            /** Name */
+            name: string;
+        };
+        /** TimelineEntry */
+        TimelineEntry: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "event" | "change";
+            /** Seq */
+            seq?: number | null;
+            /** Kind */
+            kind: string;
+            /** At */
+            at: string;
+            /** Actor */
+            actor: string;
+            entity?: components["schemas"]["TimelineEntity"] | null;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
         };
         /** Trail */
         Trail: {
@@ -2164,6 +2815,8 @@ export interface operations {
                 type?: string | null;
                 limit?: number;
                 offset?: number;
+                project?: string | null;
+                scope?: "project" | "related" | "vault";
             };
             header?: never;
             path?: never;
@@ -2330,6 +2983,8 @@ export interface operations {
             query?: {
                 root?: string | null;
                 limit?: number;
+                project?: string | null;
+                scope?: "project" | "related" | "vault";
             };
             header?: never;
             path?: never;
@@ -2773,6 +3428,8 @@ export interface operations {
                 state?: ("to_read" | "reading" | "done")[];
                 type?: string | null;
                 limit?: number;
+                project?: string | null;
+                scope?: "project" | "related" | "vault";
             };
             header?: never;
             path?: never;
@@ -2874,6 +3531,8 @@ export interface operations {
                 entity?: string | null;
                 limit?: number;
                 offset?: number;
+                project?: string | null;
+                scope?: "project" | "related" | "vault";
             };
             header?: never;
             path?: never;
@@ -3822,6 +4481,513 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    projects: {
+        parameters: {
+            query?: {
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectHome"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectArchive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_items: {
+        parameters: {
+            query?: {
+                scope?: "project" | "related" | "vault";
+                panel?: "research" | "reading";
+                q?: string;
+                type?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectItems"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MembersInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembersAdded"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_project_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberRemove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberRemoved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_project_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityMembership"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_timeline: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timeline"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    entity_projects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityMembership"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    experiments: {
+        parameters: {
+            query?: {
+                project?: string | null;
+                status?: ("planned" | "running" | "completed" | "failed") | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_experiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperimentInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    experiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_experiment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperimentEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentDetail"];
                 };
             };
             /** @description Validation Error */

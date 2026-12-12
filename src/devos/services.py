@@ -15,6 +15,7 @@ from devos.core import (
     safe_url, uid, utcnow, validate_batch,
 )
 from devos.ports import Storage, Transport
+from devos.projects import ProjectService, add_member, scope_clause
 from devos.queue import ReadingQueue, check_intent
 from devos.reviews import ReviewService
 from devos.runtime import HTTPTransport, SnapshotFetcher
@@ -63,26 +64,54 @@ class VaultService:
                 "watches": self.store.one("SELECT count(*) AS n FROM watches WHERE enabled=1")["n"],
                 "decisions_needing_review": self.store.one(
                     "SELECT count(*) AS n FROM decision_state s JOIN entities e ON e.id=s.decision_id "
-                    "WHERE s.status='needs_review' AND e.merged_into_id IS NULL")["n"]}
+                    "WHERE s.status='needs_review' AND e.merged_into_id IS NULL")["n"],
+                "projects": self.store.one(
+                    "SELECT count(*) AS n FROM project_state s JOIN entities e ON e.id=s.project_id "
+                    "WHERE s.status='active' AND e.merged_into_id IS NULL")["n"]}
 
-    def browse(self, *, query: str = "", entity_type: str | None = None, limit: int = 30, offset: int = 0) -> dict[str, Any]:
+    def browse(self, *, query: str = "", entity_type: str | None = None, limit: int = 30, offset: int = 0,
+               project: str | None = None, scope: str = "vault") -> dict[str, Any]:
+        """A page of items. With a project, ``scope`` (project, related, vault) filters it, and
+        ``outside`` counts the matches the filter hides."""
         if not 1 <= limit <= 100 or offset < 0 or (entity_type and entity_type not in ENTITY_TYPES):
             raise DevosError("invalid_input", "Invalid entity filter or page size.")
+        project_id = ProjectService(self.store).resolve(project) if project else None
+        clause, scope_args = scope_clause(project_id, scope, "e.id")
         if query.strip():
-            rows = self.search(query, limit=limit, offset=offset, entity_type=entity_type)
+            rows = self.search(query, limit=limit, offset=offset, entity_type=entity_type, within=(clause, scope_args))
             terms = " AND ".join('"' + term.replace('"', '""') + '"' for term in query.split())
-            total = self.store.one("SELECT count(*) AS n FROM entity_search JOIN entities e ON e.id=entity_search.entity_id WHERE entity_search MATCH ? AND (? IS NULL OR e.type_key=?)", (terms, entity_type, entity_type))["n"]
+            count = ("SELECT count(*) AS n FROM entity_search JOIN entities e ON e.id=entity_search.entity_id "
+                     "WHERE entity_search MATCH ? AND (? IS NULL OR e.type_key=?)")
+            total = self.store.one(count + clause, (terms, entity_type, entity_type, *scope_args))["n"]
+            everything = self.store.one(count, (terms, entity_type, entity_type))["n"] if clause else total
         else:
-            rows = self.store.all("SELECT e.id,e.type_key,v.name,v.description,v.canonical_url FROM entities e JOIN entity_views v ON v.entity_id=e.id WHERE e.merged_into_id IS NULL AND (? IS NULL OR e.type_key=?) ORDER BY e.updated_at DESC,e.id LIMIT ? OFFSET ?", (entity_type, entity_type, limit, offset))
-            total = self.store.one("SELECT count(*) AS n FROM entities WHERE merged_into_id IS NULL AND (? IS NULL OR type_key=?)", (entity_type, entity_type))["n"]
+            rows = self.store.all("SELECT e.id,e.type_key,v.name,v.description,v.canonical_url FROM entities e JOIN entity_views v ON v.entity_id=e.id WHERE e.merged_into_id IS NULL AND (? IS NULL OR e.type_key=?)" + clause + " ORDER BY e.updated_at DESC,e.id LIMIT ? OFFSET ?", (entity_type, entity_type, *scope_args, limit, offset))
+            count = "SELECT count(*) AS n FROM entities e WHERE e.merged_into_id IS NULL AND (? IS NULL OR e.type_key=?)"
+            total = self.store.one(count + clause, (entity_type, entity_type, *scope_args))["n"]
+            everything = self.store.one(count, (entity_type, entity_type))["n"] if clause else total
         for row in rows:
             row["reference_only"] = not bool(self.store.one("SELECT id FROM claims WHERE entity_id=? AND origin IN ('manual','extracted') AND state='active' LIMIT 1", (row["id"],)))
             row["connections"] = self.store.one("SELECT count(DISTINCT e.id) AS n FROM edges e JOIN claims c ON c.edge_id=e.id AND c.state='active' WHERE e.subject_id=? OR e.object_id=?", (row["id"], row["id"]))["n"]
-        return {"items": rows, "total": total, "limit": limit, "offset": offset}
+        if project_id:
+            members = {row["entity_id"] for row in self.store.all(
+                "SELECT entity_id FROM project_members WHERE project_id=?", (project_id,))}
+            for row in rows:
+                row["in_project"] = row["id"] in members
+        return {"items": rows, "total": total, "limit": limit, "offset": offset, "outside": everything - total}
 
-    def graph(self, *, root: str | None = None, limit: int = 80) -> dict[str, Any]:
+    def graph(self, *, root: str | None = None, limit: int = 80, project: str | None = None,
+              scope: str = "related") -> dict[str, Any]:
         if not 1 <= limit <= 200:
             raise DevosError("invalid_input", "Graph limit must be from 1 to 200.")
+        if project and not root:
+            projects = ProjectService(self.store)
+            project_id = projects.resolve(project)
+            ids = projects.scoped_ids(project_id, scope)
+            if ids is not None:
+                node_ids = [row["id"] for row in self.store.all(
+                    "SELECT id FROM entities WHERE merged_into_id IS NULL AND id IN (SELECT value FROM json_each(?)) "
+                    "ORDER BY updated_at DESC,id LIMIT ?", (canonical(sorted(ids)), limit))]
+                return self._graph(node_ids, len(ids) > limit, project_id)
         if root:
             root = self.store.entity(root)["id"]
             ids, frontier = {root}, [root]
@@ -101,11 +130,19 @@ class VaultService:
         else:
             node_ids = [row["id"] for row in self.store.all("SELECT id FROM entities WHERE merged_into_id IS NULL ORDER BY updated_at DESC,id LIMIT ?", (limit,))]
             truncated = self.overview()["entities"] > limit
+        return self._graph(node_ids, truncated, ProjectService(self.store).resolve(project) if project else None)
+
+    def _graph(self, node_ids: list[str], truncated: bool, project_id: str | None) -> dict[str, Any]:
         if not node_ids:
             return {"nodes": [], "edges": [], "truncated": False}
         marks = ",".join("?" for _ in node_ids)
         nodes = self.store.all(f"SELECT e.id,e.type_key,v.name,v.canonical_url FROM entities e JOIN entity_views v ON v.entity_id=e.id WHERE e.id IN ({marks}) ORDER BY e.type_key,v.name", tuple(node_ids))
         edges = self.store.all(f"SELECT DISTINCT e.id,e.subject_id,e.object_id,e.relation_key FROM edges e JOIN claims c ON c.edge_id=e.id AND c.state='active' WHERE e.subject_id IN ({marks}) AND e.object_id IN ({marks}) ORDER BY e.id", tuple(node_ids + node_ids))
+        if project_id:
+            members = {row["entity_id"] for row in self.store.all(
+                "SELECT entity_id FROM project_members WHERE project_id=?", (project_id,))}
+            for node in nodes:
+                node["in_project"] = node["id"] in members
         return {"nodes": nodes, "edges": edges, "truncated": truncated}
 
     def impact(self, root: str, *, depth: int = 3, limit: int = 100) -> dict[str, Any]:
@@ -174,6 +211,10 @@ class VaultService:
             url: str | None = None, body: str | None = None) -> dict[str, Any]:
         if entity_type == "decision":
             raise DevosError("invalid_input", "Record decisions with devos decide or the Decisions page.")
+        if entity_type == "project":
+            raise DevosError("invalid_input", "Create projects with devos project new or the project picker.")
+        if entity_type == "experiment":
+            raise DevosError("invalid_input", "Log experiments with devos exp or a project's Experiments panel.")
         if entity_type not in ENTITY_TYPES or not name.strip():
             raise DevosError("invalid_input", "A registered entity type and nonempty name are required.")
         url = safe_url(url) if url else None
@@ -236,7 +277,8 @@ class VaultService:
             self._claim(edge_id=edge["id"], predicate="exists", value=True)
         return edge
 
-    def search(self, query: str, *, limit: int = 20, offset: int = 0, entity_type: str | None = None) -> list[dict[str, Any]]:
+    def search(self, query: str, *, limit: int = 20, offset: int = 0, entity_type: str | None = None,
+               within: tuple[str, tuple[Any, ...]] | None = None) -> list[dict[str, Any]]:
         if not 1 <= limit <= 100 or offset < 0 or not query.strip():
             raise DevosError("invalid_input", "Search needs text, a limit from 1 to 100, and a nonnegative offset.")
         if entity_type and entity_type not in ENTITY_TYPES:
@@ -247,8 +289,8 @@ class VaultService:
             "SELECT e.id,e.type_key,v.name,v.description,v.canonical_url,bm25(entity_search) AS rank "
             "FROM entity_search JOIN entities e ON e.id=entity_search.entity_id "
             "JOIN entity_views v ON v.entity_id=e.id WHERE entity_search MATCH ? "
-            "AND (? IS NULL OR e.type_key=?) ORDER BY rank,e.id LIMIT ? OFFSET ?",
-            (" AND ".join(terms), entity_type, entity_type, limit, offset),
+            "AND (? IS NULL OR e.type_key=?)" + (within[0] if within else "") + " ORDER BY rank,e.id LIMIT ? OFFSET ?",
+            (" AND ".join(terms), entity_type, entity_type, *(within[1] if within else ()), limit, offset),
         )
 
     def export(self, *, include_raw: bool = False) -> dict[str, Any]:
@@ -265,14 +307,15 @@ class IngestService(VaultService):
 
     def ingest(self, inputs: list[str], *, offline: bool = False, replay: bool = False,
                adapter: str | None = None, snapshots: dict[str, str] | None = None,
-               queue: dict[str, Any] | None = None) -> dict[str, Any]:
+               queue: dict[str, Any] | None = None, project: str | None = None) -> dict[str, Any]:
         return self.resume(self.enqueue(inputs, offline=offline, replay=replay, adapter=adapter, snapshots=snapshots,
-                                        queue=queue))
+                                        queue=queue, project=project))
 
     def enqueue(self, inputs: list[str], *, offline: bool = False, replay: bool = False,
                 adapter: str | None = None, snapshots: dict[str, str] | None = None,
-                queue: dict[str, Any] | None = None) -> str:
-        """Create a durable job. ``queue`` ({state, priority}) queues each imported item that has no status yet."""
+                queue: dict[str, Any] | None = None, project: str | None = None) -> str:
+        """Create a durable job. ``queue`` ({state, priority}) queues each imported item that has no status yet;
+        ``project`` adds each imported item to that project."""
         if not inputs or any(not value.strip() for value in inputs):
             raise DevosError("invalid_input", "Supply at least one nonempty input.")
         credentials = [os.environ.get(key) for key in ("GITHUB_TOKEN", "HF_TOKEN")]
@@ -285,6 +328,10 @@ class IngestService(VaultService):
         if queue is not None:
             check_intent(queue.get("state", ""), queue.get("priority"))
             config["queue"] = {"state": queue["state"], "priority": queue.get("priority")}
+        if project:
+            projects = ProjectService(self.store)
+            config["project"] = projects.resolve(project)
+            projects._writable(config["project"])
         return self.store.create_job(inputs, mode="replay" if replay else "fetch", config=config)
 
     def resume(self, job_id: str) -> dict[str, Any]:
@@ -320,7 +367,8 @@ class IngestService(VaultService):
                 if set(snapshots) - recorder.resources:
                     raise DevosError("invalid_input", "Selected snapshot does not match the requested adapter resources.")
                 validate_batch(batch)
-                self._persist(batch, owned, producer, version, digest(config), queue=config.get("queue"))
+                self._persist(batch, owned, producer, version, digest(config), queue=config.get("queue"),
+                              project=config.get("project"))
             except KeyboardInterrupt:
                 self._failure(owned, DevosError("canceled", "Canceled by user."), canceled=True)
                 with self.store.transaction():
@@ -397,7 +445,7 @@ class IngestService(VaultService):
         return entity_id, conflict
 
     def _persist(self, batch: Batch, target: dict[str, Any], producer: str, version: str, config: str,
-                 *, queue: dict[str, Any] | None = None) -> None:
+                 *, queue: dict[str, Any] | None = None, project: str | None = None) -> None:
         with self.store.transaction():
             self.store.check_lease(target["id"], target["lease_token"])
             entity_id, review = self._resolve(batch)
@@ -467,6 +515,9 @@ class IngestService(VaultService):
             queued = False
             if queue:
                 queued = ReadingQueue(self.store).ensure(entity_id, queue["state"], queue.get("priority"))
+            if project and self.store.one("SELECT 1 FROM project_state WHERE project_id=? AND status='active'",
+                                          (project,)):
+                add_member(self.store, project, entity_id)
             if self.before_commit:
                 self.before_commit()
             self.store.check_lease(target["id"], target["lease_token"])

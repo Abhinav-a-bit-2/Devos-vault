@@ -14,6 +14,8 @@ from devos import __version__
 from devos.core import MANUAL_ADD_TYPES, ENTITY_TYPES, RELATIONS, DevosError
 from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.decisions import STATUSES as DECISION_STATUSES, DecisionService
+from devos.experiments import STATUSES as EXPERIMENT_STATUSES, ExperimentService, capture_environment, current_commit, parse_metric
+from devos.projects import COLORS as PROJECT_COLORS, ROLES as PROJECT_ROLES, SCOPES, ProjectService
 from devos.reports import ReportService
 from devos.imports import ImportService
 from devos.navigator import NavigatorService
@@ -63,6 +65,8 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("inputs", nargs="+", help="GitHub owner/repo, arxiv:ID, hf:owner/name, or provider URL; - reads stdin")
         cmd.add_argument("--adapter")
         cmd.add_argument("--offline", action="store_true")
+        if name == "extract":
+            cmd.add_argument("--project", help="Add the imported items to this project (name or ID)")
         if name == "reextract":
             cmd.add_argument("--snapshot", help="Historical metadata snapshot ID (one input only)")
     search = commands.add_parser("search", help="Search names, descriptions, README text and notes")
@@ -70,6 +74,9 @@ def parser() -> argparse.ArgumentParser:
     search.add_argument("--type", choices=ENTITY_TYPES)
     search.add_argument("--limit", type=int, default=20)
     search.add_argument("--offset", type=int, default=0)
+    search.add_argument("--project", help="Search within a project (name or ID)")
+    search.add_argument("--scope", choices=SCOPES, default="project",
+                        help="With --project: project (default), related, or vault")
     impact = commands.add_parser("impact", help="Find saved items downstream of a dependency or model")
     impact.add_argument("id")
     impact.add_argument("--depth", type=int, default=3)
@@ -119,10 +126,14 @@ def parser() -> argparse.ArgumentParser:
                             help="Repeat to show several; default reading and to_read")
     queue_list.add_argument("--type", choices=QUEUEABLE)
     queue_list.add_argument("--limit", type=int, default=20)
+    queue_list.add_argument("--project", help="Only this project's items (name or ID)")
+    queue_list.add_argument("--scope", choices=SCOPES, default="project",
+                            help="With --project: project (default), related, or vault")
     queue_set = queue_commands.add_parser("set", help="Set an item's status (adds it to the queue)")
     queue_set.add_argument("id")
     queue_set.add_argument("state", choices=STATES)
     queue_set.add_argument("--priority", choices=PRIORITIES)
+    queue_set.add_argument("--project", help="Also add the item to this project (name or ID)")
     queue_remove = queue_commands.add_parser("remove", help="Take an item off the queue (history is kept)")
     queue_remove.add_argument("id")
     queue_history = queue_commands.add_parser("history", help="Every status an item has had")
@@ -144,6 +155,7 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--priority", choices=PRIORITIES)
         cmd.add_argument("--offline", action="store_true", help="Use retained snapshots only")
         cmd.add_argument("--no-run", action="store_true", help="Only create the job; run it later with jobs resume")
+        cmd.add_argument("--project", help="Add every imported item to this project (name or ID)")
     watch = commands.add_parser("watch", help="Re-check items for changes on a schedule; no IDs lists watches")
     watch.add_argument("ids", nargs="*", metavar="ID")
     watch.add_argument("--every", help="Interval such as 1d, 7d, or 2w (default: weekly; papers monthly)")
@@ -181,6 +193,7 @@ def parser() -> argparse.ArgumentParser:
                         help="Your own evidence, such as a benchmark you ran (repeat)")
     decide.add_argument("--context", help="What problem the decision answers")
     decide.add_argument("--outcome", help="What was decided and why")
+    decide.add_argument("--project", help="Record it in this project (name or ID)")
     decisions = commands.add_parser("decisions", help="Decision records and the ones whose evidence changed")
     decision_commands = decisions.add_subparsers(dest="decision_command")
     decision_list = decision_commands.add_parser("list", help="List decisions (default: needs review, then active)")
@@ -254,9 +267,271 @@ def parser() -> argparse.ArgumentParser:
     bundle_import = bundle_commands.add_parser("import", help="Import a bundle; items you already have are matched")
     bundle_import.add_argument("file", type=Path)
     bundle_import.add_argument("--dry-run", action="store_true", help="Show what would change and write nothing")
+    project = commands.add_parser("project", help="Projects: group your reading, research, decisions, and experiments")
+    project_commands = project.add_subparsers(dest="project_command")
+    project_commands.add_parser("list", help="List projects (default)").add_argument(
+        "--all", action="store_true", help="Include archived projects")
+    project_new = project_commands.add_parser("new", help="Start a project")
+    project_new.add_argument("name", help='For example "My thesis"')
+    project_new.add_argument("--goal", help="What the project is for, in a sentence")
+    project_new.add_argument("--color", choices=PROJECT_COLORS)
+    project_show = project_commands.add_parser("show", help="A project's home: reading, research, decisions, experiments")
+    project_show.add_argument("project", help="Project name or ID")
+    project_show.add_argument("--scope", choices=SCOPES, default="project",
+                              help="project: items in it (default); related: also items one link away; vault: everything")
+    project_add = project_commands.add_parser("add", help="Add items to a project")
+    project_add.add_argument("project", help="Project name or ID")
+    project_add.add_argument("ids", nargs="+", metavar="ID")
+    project_remove = project_commands.add_parser("remove", help="Take an item out of a project (the item is kept)")
+    project_remove.add_argument("project", help="Project name or ID")
+    project_remove.add_argument("id")
+    project_remove.add_argument("--reason", help="Why it no longer belongs, kept in the timeline")
+    project_note = project_commands.add_parser("note", help="Say what an item means to this project")
+    project_note.add_argument("project", help="Project name or ID")
+    project_note.add_argument("id")
+    for cmd in (project_add, project_note):
+        cmd.add_argument("--role", choices=PROJECT_ROLES, help="How the project uses it")
+        cmd.add_argument("--note", help="Why it matters here")
+        cmd.add_argument("--tag", dest="tags", action="append", metavar="TAG", help="A project tag (repeat)")
+    project_note.add_argument("--no-role", action="store_true", help="Clear the role")
+    project_note.add_argument("--clear-tags", action="store_true", help="Remove every project tag")
+    project_rename = project_commands.add_parser("rename", help="Rename a project or change its goal")
+    project_rename.add_argument("project", help="Project name or ID")
+    project_rename.add_argument("name", nargs="?")
+    project_rename.add_argument("--goal")
+    project_rename.add_argument("--color", choices=PROJECT_COLORS)
+    project_archive = project_commands.add_parser("archive", help="Archive a project (nothing is deleted)")
+    project_archive.add_argument("project", help="Project name or ID")
+    project_archive.add_argument("--undo", action="store_true", help="Restore an archived project")
+    project_timeline = project_commands.add_parser("timeline", help="What happened in a project, newest first")
+    project_timeline.add_argument("project", help="Project name or ID")
+    project_timeline.add_argument("--limit", type=int, default=30)
+    exp = commands.add_parser(
+        "exp", help="Log an experiment in seconds: devos exp \"BM25 vs dense\" (also: exp list, exp show ID, exp set ID)",
+        description="Log an experiment: devos exp TITLE [options]. Only the title is required. "
+                    "Also: devos exp list [--project P], devos exp show ID, devos exp set ID [options]. "
+                    "To log an experiment titled list, show, set, or new, write: devos exp new TITLE.")
+    exp.add_argument("words", nargs="+", metavar="TITLE", help="The title, or list / show ID / set ID / new TITLE")
+    exp.add_argument("--project", help="Project name or ID (log it there, or list only its experiments)")
+    exp.add_argument("--title", help="New title (with set)")
+    exp.add_argument("--status", choices=EXPERIMENT_STATUSES)
+    for name, text in (("objective", "What you want to find out"), ("hypothesis", "What you expect to happen"),
+                       ("setup", "Dataset, model, and configuration"), ("result", "What happened"),
+                       ("conclusion", "What you will do because of it")):
+        exp.add_argument(f"--{name}", help=text)
+    exp.add_argument("--env", dest="environment", help="Environment as text (Python, packages, hardware)")
+    exp.add_argument("--capture-env", action="store_true",
+                     help="Fill the environment from this machine and the commit from the current git checkout")
+    exp.add_argument("--code", metavar="REPO", help="The repository item the code lives in")
+    exp.add_argument("--commit", help="The git commit you ran")
+    exp.add_argument("--metric", action="append", default=[], metavar="NAME=VALUE",
+                     help="A measured result, such as recall@10=0.82 or latency=35ms (repeat)")
+    exp.add_argument("--artifact", action="append", default=[], metavar="PATH",
+                     help="A file or URL with outputs: CSV, plots, notebooks (repeat; files are not copied)")
+    exp.add_argument("--uses", action="append", default=[], metavar="ID",
+                     help="A dataset, model, paper, or repository it used (repeat)")
+    exp.add_argument("--limit", type=int, default=50)
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
+
+
+SCOPE_TEXT = {"project": "Project only", "related": "Related resources", "vault": "Entire vault"}
+ROLE_TEXT = {"source": "source", "reference": "reference", "output": "output"}
+EXPERIMENT_TEXT = {"planned": "Planned", "running": "Running", "completed": "Completed", "failed": "Failed"}
+DECISION_TEXT = {"active": "Active", "needs_review": "Needs review", "retired": "Archived"}
+TYPE_TEXT = {"repository": "code", "paper": "paper", "hf_model": "model", "hf_dataset": "dataset", "note": "note",
+             "package": "package", "tool": "tool", "decision": "decision", "experiment": "experiment",
+             "collection": "report", "topic": "topic", "project": "project"}
+
+
+def _projects_text(result: dict[str, Any]) -> str:
+    if not result["items"]:
+        return 'No projects yet. Start one with: devos project new "My thesis"'
+    lines = []
+    for item in result["items"]:
+        counts = item["counts"]
+        archived = " (archived)" if item["status"] == "archived" else ""
+        lines.append(f"{item['name']}{archived}  {item['id']}")
+        if item["goal"]:
+            lines.append(f"  {_value_text(item['goal'], 100)}")
+        lines.append(f"  {counts['research']} research · {counts['reading']} reading · {counts['decisions']} decisions · "
+                     f"{counts['experiments']} experiments")
+    if result["archived_count"] and not any(item["status"] == "archived" for item in result["items"]):
+        lines.append(f"{result['archived_count']} archived; show them with --all")
+    return "\n".join(lines)
+
+
+def _item_line(item: dict[str, Any]) -> str:
+    member = item.get("membership") or {}
+    role = f" · {member['role']}" if member.get("role") else ""
+    outside = "" if item.get("in_project", True) else "  (not in project)"
+    line = f"  [{TYPE_TEXT.get(item['type_key'], item['type_key'])}] {item['name']}{role}  {item['id']}{outside}"
+    if member.get("note"):
+        line += f"\n      {_value_text(member['note'], 100)}"
+    return line
+
+
+def _project_text(home: dict[str, Any]) -> str:
+    project = home["project"]
+    lines = [project["name"] + (" (archived)" if project["status"] == "archived" else ""), project["id"]]
+    if project["goal"]:
+        lines.append(project["goal"])
+    research, reading = home["research"], home["reading"]
+    lines.append(f"Showing: {SCOPE_TEXT[research['scope']]}")
+    lines.append(f"\nReading ({reading['total']})")
+    for item in reading["items"][:10]:
+        state = {"to_read": "to read", "reading": "reading", "done": "done"}[item["status"]["state"]]
+        lines.append(f"  {state:<8} {item['name']}  {item['id']}")
+    if not reading["items"]:
+        lines.append("  Nothing to read yet. Queue a paper with: devos queue set ID to_read")
+    lines.append(f"\nResearch ({research['total']})")
+    lines.extend(_item_line(item) for item in research["items"][:20])
+    if not research["items"]:
+        lines.append(f"  No papers or code yet. Add one with: devos project add {project['id']} ID")
+    if research["outside"]:
+        lines.append(f"  {research['outside']} more outside this view; use --scope related or --scope vault")
+    lines.append(f"\nDecisions ({len(home['decisions'])})")
+    for item in home["decisions"]:
+        lines.append(f"  {DECISION_TEXT.get(item['status'], item['status']):<12} {item['title']}  {item['id']}")
+    if not home["decisions"]:
+        lines.append(f'  None yet. Record one with: devos decide "Title" --project {project["id"]}')
+    lines.append(f"\nExperiments ({len(home['experiments'])})")
+    for item in home["experiments"]:
+        result = f" → {_value_text(item['result'], 60)}" if item["result"] else ""
+        lines.append(f"  {EXPERIMENT_TEXT[item['status']]:<10} {item['title']}{result}  {item['id']}")
+    if not home["experiments"]:
+        lines.append(f'  None yet. Log one with: devos exp "What you tried" --project {project["id"]}')
+    lines.append("\nRecent activity")
+    lines.extend(f"  {entry['at'][:10]}  {timeline_text(entry)}" for entry in home["timeline"]["items"])
+    return "\n".join(lines)
+
+
+def timeline_text(entry: dict[str, Any]) -> str:
+    """One timeline entry in plain words."""
+    kind, payload = entry["kind"], entry["payload"]
+    name = (entry.get("entity") or {}).get("name") or "an item"
+    if kind == "project_created":
+        return f"Started the project “{payload.get('name', '')}”"
+    if kind == "project_renamed":
+        return (f"Renamed to “{payload.get('to', '')}”" if payload.get("field") == "name" else "Changed the goal")
+    if kind == "project_archived":
+        return "Archived the project"
+    if kind == "project_unarchived":
+        return "Restored the project"
+    if kind == "member_added":
+        return f"Added {name}" + (f" as {payload['role']}" if payload.get("role") else "")
+    if kind == "member_removed":
+        return f"Removed {name}" + (f": {payload['reason']}" if payload.get("reason") else "")
+    if kind == "role_changed":
+        return f"{name} is now {payload['role'] or 'without a role'}"
+    if kind == "note_changed":
+        return f"Updated the project note on {name}"
+    if kind == "member_merged":
+        return f"{name} was merged into the same item saved twice"
+    if kind == "decision_state_changed":
+        status = payload.get("status", "")
+        if status == "active" and payload.get("from") == "active":
+            return f"Reviewed the decision “{name}”"
+        return f"Decision “{name}” is now {DECISION_TEXT.get(status, status).lower()}"
+    if kind == "experiment_logged":
+        return f"Logged the experiment “{name}”"
+    if kind == "experiment_updated":
+        if payload.get("status"):
+            return f"Experiment “{name}” is now {EXPERIMENT_TEXT.get(payload['status'], payload['status']).lower()}"
+        fields = ", ".join(field.replace("_", " ") for field in payload.get("fields", []))
+        return f"Updated the experiment “{name}” ({fields})"
+    if kind == "source_updated":
+        return f"Update to {name}: {payload.get('summary', '')}"
+    return kind.replace("_", " ")
+
+
+def _timeline_text(result: dict[str, Any]) -> str:
+    if not result["items"]:
+        return "Nothing has happened in this project yet."
+    lines = [f"{entry['at'][:16].replace('T', ' ')}  {timeline_text(entry)}" for entry in result["items"]]
+    if result["next"]:
+        lines.append(f"… {result['total'] - len(result['items'])} older; use --limit")
+    return "\n".join(lines)
+
+
+def _experiment_command(args: argparse.Namespace, store: Any) -> dict[str, Any]:
+    service = ExperimentService(store)
+    words = list(args.words)
+    action = words[0] if words[0] in {"list", "show", "set", "new"} and (words[0] == "list" or len(words) > 1) else "new"
+    if action == "list":
+        if len(words) > 1:
+            raise DevosError("invalid_input", "exp list takes no title; use --project to filter.")
+        return service.list_experiments(project=args.project, status=args.status, limit=args.limit)
+    if action in {"show", "set"} and len(words) != 2:
+        raise DevosError("invalid_input", f"Use: devos exp {action} ID")
+    if action == "show":
+        return service.show(words[1])
+    fields: dict[str, Any] = {key: getattr(args, key) for key in
+                              ("objective", "hypothesis", "setup", "result", "conclusion", "environment")}
+    fields["run_status"] = args.status
+    commit = args.commit
+    if args.capture_env:
+        fields["environment"] = capture_environment()
+        commit = commit or current_commit()
+    if args.code or commit:
+        fields["code_ref"] = {"repository_id": args.code, "commit": commit}
+    if args.metric:
+        fields["metrics"] = [parse_metric(text) for text in args.metric]
+    if args.artifact:
+        fields["artifacts"] = args.artifact
+    if action == "set":
+        if args.project:
+            raise DevosError("invalid_input", f"Add an experiment to a project with: devos project add PROJECT {words[1]}")
+        current = service.show(words[1])
+        if args.metric:
+            # Repeating a metric name replaces it; other metrics stay.
+            names = {row["name"] for row in fields["metrics"]}
+            fields["metrics"] = [row for row in current["metrics"] if row["name"] not in names] + fields["metrics"]
+        if args.artifact:
+            fields["artifacts"] = current["artifacts"] + [item for item in args.artifact if item not in current["artifacts"]]
+        return service.update(words[1], title=args.title, uses=args.uses, **fields)
+    title = " ".join(words[1:] if action == "new" and words[0] == "new" else words)
+    return service.create(title, project=args.project, uses=args.uses, **fields)
+
+
+def _experiments_text(result: dict[str, Any]) -> str:
+    counts = result["counts"]
+    lines = [" · ".join(f"{EXPERIMENT_TEXT[state]} {counts[state]}" for state in EXPERIMENT_TEXT)]
+    if not result["items"]:
+        lines.append('No experiments. Log one with: devos exp "What you tried"')
+    for item in result["items"]:
+        outcome = f" → {_value_text(item['result'], 60)}" if item["result"] else ""
+        lines.append(f"{EXPERIMENT_TEXT[item['status']]:<10} {item['id']}  {item['title']}{outcome}")
+    return "\n".join(lines)
+
+
+def _experiment_text(item: dict[str, Any]) -> str:
+    lines = [item["title"], f"{EXPERIMENT_TEXT[item['status']]} · {item['id']}"]
+    labels = (("objective", "Objective"), ("hypothesis", "Hypothesis"), ("setup", "Setup"),
+              ("environment", "Environment"), ("result", "Result"), ("conclusion", "Conclusion"))
+    for key, label in labels:
+        if item[key]:
+            text = item[key].replace("\n", "\n  ")
+            lines.append(f"{label}: {text}" if "\n" not in item[key] else f"{label}:\n  {text}")
+    if item["metrics"]:
+        lines.append("Metrics:")
+        lines.extend(f"  {row['name']}: {row['value']}{row['unit']}" for row in item["metrics"])
+    code = item["code_ref"]
+    if code:
+        repo = code["repository"]["name"] if code.get("repository") else "a repository not saved here"
+        lines.append(f"Code: {repo}" + (f" at {code['commit'][:12]}" if code.get("commit") else ""))
+    if item["uses"]:
+        lines.append("Uses: " + ", ".join(f"{use['name']} ({use['id']})" for use in item["uses"]))
+    if item["artifacts"]:
+        lines.append("Files:")
+        lines.extend(f"  {artifact}" for artifact in item["artifacts"])
+    if item["projects"]:
+        lines.append("Projects: " + ", ".join(project["name"] for project in item["projects"]))
+    missing = [label.lower() for key, label in labels if not item[key]]
+    if missing and item["status"] in {"planned", "running"}:
+        lines.append(f"Add more any time: devos exp set {item['id']} --result ... --metric name=value")
+    return "\n".join(lines)
 
 
 def _emit(value: Any, machine: bool) -> None:
@@ -658,10 +933,22 @@ def main(argv: list[str] | None = None) -> int:
                     raise DevosError("invalid_input", "Select one input when replaying a historical snapshot.")
                 snapshots = vault.snapshot_selection(args.snapshot)
             result = IngestService(store).ingest(inputs, offline=args.offline, replay=args.command == "reextract",
-                                                 adapter=args.adapter, snapshots=snapshots)
+                                                 adapter=args.adapter, snapshots=snapshots,
+                                                 project=getattr(args, "project", None))
             exit_code = 0 if result["state"] == "complete" else 2
         elif args.command == "search":
-            result = vault.search(args.query, entity_type=args.type, limit=args.limit, offset=args.offset)
+            if args.project:
+                result = vault.browse(query=args.query, entity_type=args.type, limit=args.limit, offset=args.offset,
+                                      project=args.project, scope=args.scope)
+                if not args.json:
+                    for row in result["items"]:
+                        mark = "" if row.get("in_project", True) else "  (not in project)"
+                        print(f"{row['id']}  [{row['type_key']}] {row['name']}{mark}\n  {row['description']}")
+                    if result["outside"]:
+                        print(f"{result['outside']} more results outside this project; use --scope vault")
+                    return 0
+            else:
+                result = vault.search(args.query, entity_type=args.type, limit=args.limit, offset=args.offset)
         elif args.command == "impact":
             result = vault.impact(args.id, depth=args.depth, limit=args.limit)
         elif args.command == "trail":
@@ -722,13 +1009,21 @@ def main(argv: list[str] | None = None) -> int:
             reading = ReadingQueue(store)
             if args.queue_command == "set":
                 result = reading.set(args.id, args.state, priority=args.priority)
+                if args.project:
+                    ProjectService(store).add(args.project, [args.id])
             elif args.queue_command == "remove":
                 result = reading.remove(args.id)
             elif args.queue_command == "history":
                 result = reading.history(args.id)
             else:
+                project_ref = getattr(args, "project", None)
+                scoped = None
+                if project_ref:
+                    projects = ProjectService(store)
+                    scoped = projects.scoped_ids(projects.resolve(project_ref), getattr(args, "scope", "project"))
                 result = reading.list(states=tuple(getattr(args, "state", None) or ("reading", "to_read")),
-                                      entity_type=getattr(args, "type", None), limit=getattr(args, "limit", 20))
+                                      entity_type=getattr(args, "type", None), limit=getattr(args, "limit", 20),
+                                      entity_ids=scoped)
                 if not args.json:
                     print(_queue_text(result))
                     return 0
@@ -748,11 +1043,11 @@ def main(argv: list[str] | None = None) -> int:
             importer = ImportService(store)
             if args.import_command == "github-stars":
                 result = importer.github_stars(args.user, limit=args.limit, offline=args.offline,
-                                               queue=args.queue, priority=args.priority)
+                                               queue=args.queue, priority=args.priority, project=args.project)
             else:
                 text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text("utf-8")
                 result = importer.bibtex(text, offline=args.offline, add_unmatched=not args.skip_unmatched,
-                                         queue=args.queue, priority=args.priority)
+                                         queue=args.queue, priority=args.priority, project=args.project)
             if result["job_id"] and not args.no_run:
                 result["job"] = IngestService(store).resume(result["job_id"])
                 exit_code = 0 if result["job"]["state"] == "complete" else 2
@@ -813,9 +1108,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "decide":
             evidence = [{"claim_id": claim, "role": "supports"} for claim in args.evidence]
             evidence += [{"claim_id": claim, "role": "against"} for claim in args.evidence_against]
+            project_id = ProjectService(store).resolve(args.project) if args.project else None
             result = DecisionService(store).create(
                 args.title, context=args.context, outcome=args.outcome, chosen=args.chosen, rejected=args.rejected,
-                evidence=evidence, local_evidence=[{"text": text} for text in args.local])
+                evidence=evidence, local_evidence=[{"text": text} for text in args.local], project=project_id)
             if not args.json:
                 print(_decision_text(result))
                 return 0
@@ -951,6 +1247,61 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.json:
                     print(_bundle_import_text(result))
                     return 0
+        elif args.command == "project":
+            projects = ProjectService(store)
+            command = args.project_command
+            if command in {None, "list"}:
+                result = projects.list_projects(include_archived=getattr(args, "all", False))
+                if not args.json:
+                    print(_projects_text(result))
+                    return 0
+            elif command == "new":
+                result = projects.create(args.name, goal=args.goal, color=args.color)
+                if not args.json:
+                    print(f"Started project “{result['name']}” ({result['id']}).\n"
+                          f"Add items with: devos project add \"{result['name']}\" ID")
+                    return 0
+            elif command == "show":
+                home = projects.home(args.project, limit=10)
+                home["research"] = projects.items(args.project, scope=args.scope, panel="research", limit=50)
+                home["reading"] = projects.items(args.project, scope=args.scope, panel="reading", limit=50)
+                result = home
+                if not args.json:
+                    print(_project_text(result))
+                    return 0
+            elif command == "add":
+                result = projects.add(args.project, args.ids, role=args.role, note=args.note, tags=args.tags)
+                if not args.json:
+                    name = result["project"]["name"]
+                    print(f"Added {len(result['added'])} to {name}"
+                          + (f"; {len(result['already'])} already there." if result["already"] else "."))
+                    return 0
+            elif command == "remove":
+                result = projects.remove(args.project, args.id, reason=args.reason)
+                if not args.json:
+                    print(f"Removed from {result['project']['name']}. The item stays in your vault.")
+                    return 0
+            elif command == "note":
+                result = projects.update_member(args.project, args.id, role=args.role, note=args.note,
+                                                tags=[] if args.clear_tags else args.tags, clear_role=args.no_role)
+            elif command == "rename":
+                result = projects.edit(args.project, name=args.name, goal=args.goal, color=args.color)
+            elif command == "archive":
+                result = projects.archive(args.project, archived=not args.undo)
+                if not args.json:
+                    print(f"{'Restored' if args.undo else 'Archived'} {result['name']}."
+                          + ("" if args.undo else f" Nothing was deleted; undo with: devos project archive {result['id']} --undo"))
+                    return 0
+            else:
+                result = projects.timeline(args.project, limit=args.limit)
+                if not args.json:
+                    print(_timeline_text(result))
+                    return 0
+        elif args.command == "exp":
+            result = _experiment_command(args, store)
+            if not args.json:
+                print(_experiments_text(result) if "items" in result else _experiment_text(result))
+                return 0
         elif args.command == "backup":
             store.backup(args.destination)
             result = {"backup": str(args.destination.resolve())}

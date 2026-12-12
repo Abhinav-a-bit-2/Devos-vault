@@ -7,6 +7,7 @@ from typing import Any
 
 from devos.core import DevosError, canonical, digest, uid, utcnow
 from devos.decisions import follow_merge
+from devos.projects import follow_merge as follow_project_merge
 from devos.ports import Storage
 
 DECISIONS = ("merge", "keep_separate")
@@ -82,6 +83,7 @@ class ReviewService:
                                "(SELECT 1 FROM watches WHERE entity_id=? AND enabled=1)", (survivor, redirected))
             self.store.execute("UPDATE watches SET entity_id=? WHERE entity_id=?", (survivor, redirected))
         follow_merge(self.store, survivor, redirected, mapping["claims"])
+        follow_project_merge(self.store, survivor, redirected)
         self.store.execute("UPDATE report_exports SET collection_id=? WHERE collection_id=?", (survivor, redirected))
         now = utcnow()
         self.store.execute("UPDATE entities SET merged_into_id=?,updated_at=? WHERE id=?", (survivor, now, redirected))

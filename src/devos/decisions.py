@@ -22,6 +22,7 @@ from typing import Any
 
 from devos.core import MANUAL_ADD_TYPES, DevosError, canonical, digest, uid, utcnow
 from devos.ports import Storage
+from devos.projects import add_member, log_for_member
 
 ROLES = ("supports", "against")
 STATUSES = ("active", "needs_review", "retired")
@@ -68,6 +69,9 @@ def flag(store: Storage, change_id: str, event: dict[str, Any]) -> list[str]:
         state = store.one("SELECT status FROM decision_state WHERE decision_id=?", (decision_id,))
         if state and state["status"] == "retired":
             continue
+        if not state or state["status"] != "needs_review":
+            log_for_member(store, decision_id, "decision_state_changed",
+                           {"status": "needs_review", "from": state["status"] if state else "active"})
         store.execute("INSERT OR IGNORE INTO decision_flags VALUES (?,?,?,?,?,NULL)",
                       (decision_id, change_id, reason, claim_id, now))
         store.execute("INSERT INTO decision_state (decision_id,status,flagged_by_change_id) VALUES (?,'needs_review',?) "
@@ -111,7 +115,8 @@ class DecisionService:
     def create(self, title: str, *, context: str | None = None, outcome: str | None = None,
                chosen: list[str] | None = None, rejected: list[str] | None = None,
                evidence: list[dict[str, Any]] | None = None,
-               local_evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+               local_evidence: list[dict[str, Any]] | None = None, project: str | None = None) -> dict[str, Any]:
+        """Record a decision. ``project`` (an ID) adds it to that project in the same transaction."""
         title = _text(title, "Title", limit=500, required=True) or ""
         context, outcome = _text(context, "Context"), _text(outcome, "Outcome")
         chosen, rejected, evidence, local_evidence = chosen or [], rejected or [], evidence or [], local_evidence or []
@@ -131,6 +136,13 @@ class DecisionService:
             for item in local_evidence:
                 self._local(decision_id, item.get("text", ""), _role(item.get("role", "supports")), item.get("note"))
             self.store.rebuild_view(decision_id)
+            if project:
+                from devos.projects import ProjectService
+
+                projects = ProjectService(self.store)
+                project_id = projects.resolve(project)
+                projects._writable(project_id)
+                add_member(self.store, project_id, decision_id)
         return self.show(decision_id)
 
     def edit(self, decision_id: str, *, title: str | None = None, context: str | None = None,
@@ -200,6 +212,7 @@ class DecisionService:
         now = utcnow()
         with self.store.transaction():
             decision_id = self._decision(decision_id)["id"]
+            self._log_state(decision_id, "active")
             for row in self.store.all("SELECT * FROM decision_evidence WHERE decision_id=? ORDER BY added_at,claim_id",
                                       (decision_id,)):
                 latest, _ = self._latest(row["claim_id"])
@@ -221,6 +234,7 @@ class DecisionService:
         now = utcnow()
         with self.store.transaction():
             decision_id = self._decision(decision_id)["id"]
+            self._log_state(decision_id, "retired")
             self.store.execute("UPDATE decision_flags SET cleared_at=? WHERE decision_id=? AND cleared_at IS NULL",
                                (now, decision_id))
             self.store.execute("INSERT INTO decision_state (decision_id,status,reviewed_at) VALUES (?,'retired',?) "
@@ -330,6 +344,13 @@ class DecisionService:
         if entity["type_key"] != "decision":
             raise DevosError("invalid_input", "That item is not a decision.")
         return entity
+
+    def _log_state(self, decision_id: str, status: str) -> None:
+        """Record a lifecycle step in every project that holds the decision. Reviewing an active one counts."""
+        row = self.store.one("SELECT status FROM decision_state WHERE decision_id=?", (decision_id,))
+        before = row["status"] if row else "active"
+        if before != status or status == "active":
+            log_for_member(self.store, decision_id, "decision_state_changed", {"status": status, "from": before})
 
     def _touch(self, decision_id: str) -> None:
         self.store.execute("UPDATE entities SET updated_at=? WHERE id=?", (utcnow(), decision_id))
