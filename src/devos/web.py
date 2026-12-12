@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from contextlib import asynccontextmanager
 from importlib.resources import files
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devos import __version__
+from devos.bundles import BundleService
 from devos.changes import ChangeService
 from devos.core import ENTITY_TYPES, MANUAL_ADD_TYPES, RELATIONS, DevosError
 from devos.decisions import DecisionService
@@ -618,6 +620,33 @@ class ReportExportRecord(BaseModel):
     missing_count: int
 
 
+class BundleInput(InputModel):
+    include_raw: bool = False
+
+
+class BundleRecord(BaseModel):
+    id: str
+    collection_id: str
+    created_at: str
+    manifest_sha256: str
+    item_count: int
+    missing_count: int
+    raw_included: bool
+
+
+class BundleMissing(BaseModel):
+    id: str
+    name: str
+    type: str
+
+
+class BundleCreated(BaseModel):
+    bundle: BundleRecord
+    filename: str
+    data_base64: str
+    missing: list[BundleMissing]
+
+
 class ReportSummary(BaseModel):
     id: str
     title: str
@@ -635,6 +664,7 @@ class ReportDetail(BaseModel):
     items: list[ReportItem]
     counts: ReportCounts
     exports: list[ReportExportRecord]
+    bundles: list[BundleRecord] = []
 
 
 class ReportExport(BaseModel):
@@ -995,6 +1025,15 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
     @app.post("/api/reports/{report_id}/export", operation_id="export_report", response_model=ReportExport)
     def export_report(report_id: str):
         return reports(lambda service: service.export(report_id))
+
+    @app.post("/api/reports/{report_id}/bundle", operation_id="create_bundle", response_model=BundleCreated)
+    def create_bundle(report_id: str, body: BundleInput):
+        def build(service: VaultService) -> dict[str, Any]:
+            made = BundleService(service.store).create(report_id, include_raw=body.include_raw)
+            return {"bundle": made["bundle"], "filename": made["filename"],
+                    "data_base64": base64.b64encode(made["data"]).decode("ascii"),
+                    "missing": made["manifest"]["missing"]}
+        return with_vault(build)
 
     def run_import(operation: Callable[[ImportService], dict[str, Any]]) -> dict[str, Any]:
         store = SQLiteStore(path)

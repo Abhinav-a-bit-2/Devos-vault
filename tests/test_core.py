@@ -124,8 +124,11 @@ class ManualTests(VaultCase):
         entity_id, _, _ = self.ingest()
         export = self.vault.export()
         self.assertNotIn("artifacts", export["data"])
-        self.assertNotIn("jobs", export["data"])
-        self.assertNotIn("cache_scope", export["data"]["snapshots"][0])
+        # Format 2 keeps cache scopes and the jobs that produced the exported evidence.
+        self.assertEqual(export["format_version"], 2)
+        self.assertEqual(export["data"]["snapshots"][0]["cache_scope"], "public:anonymous")
+        self.assertEqual([t["input"] for t in export["data"]["job_targets"]], ["example/vectorkit"])
+        self.assertEqual(len(export["data"]["jobs"]), 1)
         raw = self.vault.export(include_raw=True)
         self.assertEqual(len(raw["data"]["artifacts"]), 3)  # metadata, README, head commit
         self.assertEqual(raw["data"]["entities"][0]["id"], entity_id)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 from dataclasses import asdict
@@ -248,33 +247,8 @@ class VaultService:
         )
 
     def export(self, *, include_raw: bool = False) -> dict[str, Any]:
-        tables = ("entity_types", "relation_types", "entities", "identifiers", "edges", "claims", "claim_observations",
-                  "sources", "snapshots", "review_items", "merge_events", "scope_heads", "watches", "change_events",
-                  "decision_evidence", "decision_state", "decision_flags", "report_exports")
-        # A consistent read snapshot; no write lock or half-exported target commits.
-        self.store.execute("BEGIN")
-        try:
-            data = {table: self.store.all(f"SELECT * FROM {table} ORDER BY rowid") for table in tables}
-            # Attempts referenced by claims/observations are provenance, not operational jobs.
-            data["extractions"] = self.store.all(
-                "SELECT id,producer_key,producer_version,config_fingerprint,started_at,ended_at,state,coverage_json "
-                "FROM attempts WHERE id IN (SELECT attempt_id FROM claim_observations) ORDER BY rowid"
-            )
-            for snapshot in data["snapshots"]:
-                snapshot.pop("cache_scope", None)
-                if not include_raw:
-                    snapshot["raw_included"] = False
-            if include_raw:
-                data["artifacts"] = [
-                    {"sha256": row["sha256"], "byte_length": row["byte_length"],
-                     "body_base64": base64.b64encode(row["body"]).decode("ascii")}
-                    for row in self.store.all("SELECT * FROM artifacts ORDER BY sha256")
-                ]
-        finally:
-            self.store.execute("ROLLBACK")
-        schema = self.store.one("PRAGMA user_version")["user_version"]
-        return {"format": "devos-vault", "format_version": 1, "schema_version": schema,
-                "projection_version": 1, "exported_at": utcnow(), "raw_included": include_raw, "data": data}
+        from devos.transfer import export_vault
+        return export_vault(self.store, include_raw=include_raw)
 
 
 class IngestService(VaultService):

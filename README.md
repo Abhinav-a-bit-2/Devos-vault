@@ -55,6 +55,7 @@ devos reviews resolve REVIEW_ID --merge-into ENTITY_ID
 devos reviews resolve REVIEW_ID --keep-separate --reason "Name was reused"
 devos export --output vault.json
 devos export --include-raw --output vault-with-snapshots.json
+devos --vault NEW_PATH import vault vault.json   # restore into a new, empty vault
 devos backup vault-backup.sqlite3
 devos watch ENTITY_ID --every 7d   # opt-in scheduled refresh
 devos refresh --due                 # for cron or Task Scheduler
@@ -65,12 +66,14 @@ devos discover PAPER_ID --import   # import Hugging Face items tagged with it
 devos report new "December baseline" # a pinned reproducibility report
 devos report add REPORT_ID ITEM_ID ...
 devos report export REPORT_ID --markdown report.md --json report.json
+devos bundle create REPORT_ID -o handoff.zip   # report, evidence, notes, decisions in one zip
+devos bundle import handoff.zip --dry-run      # into another vault; items it has are matched
 devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 ```
 
 `extract -` reads newline-separated inputs from stdin. CLI ingestion runs in the foreground; web imports run in a background worker. Both use the same storage and services. Manual values take precedence over extracted values, and every claim retains its source and locator. A complete refresh supersedes removed source facts and links; failed optional card/README fetches retain earlier claims for that scope. A raw snapshot can be reprocessed without another provider request. The web app exposes its API schema at `/openapi.json`.
 
-Exports and backups never overwrite a destination. The JSON export is versioned, with raw bodies opt-in. Exported or manually entered data may contain sensitive source content; handle the vault and export accordingly. JSON import is still future work.
+Exports and backups never overwrite a destination. The JSON export is versioned, with raw bodies opt-in. Exported or manually entered data may contain sensitive source content; handle the vault and export accordingly. `devos import vault FILE` restores an export into a new, empty vault with the same IDs; see [docs/bundles.md](docs/bundles.md).
 
 ## Reading queue and imports
 
@@ -87,6 +90,10 @@ Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos
 ## Pinned reproducibility reports
 
 A report collects the papers, code, models, and datasets behind a result, each pinned to the exact version you used: a commit SHA for GitHub (Devos now records the default branch's head commit on every import), a revision for Hugging Face, and a versioned ID for arXiv. Items without a pinned version are highlighted. `devos report export` writes Markdown anyone can follow and JSON for scripts. The web app has a Reports page. See [docs/reports.md](docs/reports.md).
+
+## Bundles
+
+`devos bundle create REPORT -o out.zip` writes a pinned report together with its items, evidence, notes, and decisions, so another Devos vault can import it with `devos bundle import out.zip`. Every file is checked against the manifest's SHA-256. Items the receiving vault already has are matched by identifier; its current facts stay current and the bundle's are kept as history. The web app has a **Make bundle** button on each report. See [docs/bundles.md](docs/bundles.md).
 
 ## Agent access (MCP)
 

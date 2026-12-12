@@ -31,7 +31,7 @@ class CLITests(VaultCase):
         destination = Path(self.tmp.name) / "export.json"
         code, _, errors = self.cli("export", "--output", str(destination))
         self.assertEqual(code, 0, errors)
-        self.assertEqual(json.loads(destination.read_text())["format_version"], 1)
+        self.assertEqual(json.loads(destination.read_text())["format_version"], 2)
         code, _, errors = self.cli("export", "--output", str(destination))
         self.assertEqual(code, 1)
         self.assertIn("already exists", errors)
