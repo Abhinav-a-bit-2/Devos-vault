@@ -1,6 +1,6 @@
 # Devos
 
-Devos is a local knowledge vault for repositories, papers, models, datasets, and notes. It stores source snapshots and evidence in SQLite, connects explicit references across providers, and lets you browse the result in a local web app or CLI. Your vault stays on your machine.
+Devos is a local knowledge vault for repositories, papers, models, datasets, and notes. It stores source snapshots and evidence in SQLite, connects explicit references across providers, and lets you browse the result in a local web app or CLI. On top of that it keeps a reading queue, tells you when a source you rely on changes, walks from a paper to its code, models, and datasets, records why you chose one thing over another, pins the exact versions behind a result, and gives AI agents read-only access over MCP. Your vault stays on your machine.
 
 ## Run the web app
 
@@ -12,9 +12,9 @@ py -m venv .venv
 .\.venv\Scripts\devos.exe --vault .devos/vault.sqlite3 serve
 ```
 
-Open `http://127.0.0.1:8765/`. The server listens on loopback only. The first run creates a vault; an existing schema 1 vault is backed up and upgraded to schema 2. On macOS/Linux use `python3 -m venv .venv`, `.venv/bin/pip install '.[web]'`, and `.venv/bin/devos serve`. Set `DEVOS_VAULT` to choose a default path; otherwise Devos uses `~/.devos/vault.sqlite3`. `--vault` goes before `serve` or another command.
+Open `http://127.0.0.1:8765/`. The server listens on loopback only. The first run creates a vault. An older vault is backed up next to itself (`vault.sqlite3.vN-....bak`) and upgraded to the current schema, version 7. On macOS/Linux use `python3 -m venv .venv`, `.venv/bin/pip install '.[web]'`, and `.venv/bin/devos serve`. Set `DEVOS_VAULT` to choose a default path; otherwise Devos uses `~/.devos/vault.sqlite3`. `--vault` goes before `serve` or another command.
 
-The web app provides a searchable library, evidence and claim inspection, a bounded graph explorer, downstream impact lists, manual notes and links, and background imports with durable progress and cancel controls. Import a source by pasting its URL or one of these short forms:
+The web app has eight pages: Library, Inbox, Reading queue, Knowledge graph, Decisions, Reports, Activity, and Reviews. It provides a searchable library, evidence and claim inspection, a bounded graph explorer, downstream impact lists, manual notes and links, and background imports with durable progress and cancel controls. It ships its own copy of the Inter typeface, so text looks the same on every machine, and it meets WCAG AA contrast. On a phone the sidebar becomes a bottom tab bar with a **More** sheet for the less used pages. Quick actions such as moving a queue item, dismissing a change, or retiring a decision show a short notice with **Undo**. Import a source by pasting its URL or one of these short forms:
 
 ```text
 https://github.com/owner/repository       (or owner/repository)
@@ -36,6 +36,7 @@ The CLI works with no web extra installed:
 ```text
 devos init
 devos add note "Architecture" --body "Keep provenance for every fact"
+devos edit ENTITY_ID --name "Better name"   # manual override; source evidence is kept
 devos extract arxiv:1706.03762
 devos extract hf:owner/model
 devos extract owner/repository
@@ -57,16 +58,28 @@ devos export --output vault.json
 devos export --include-raw --output vault-with-snapshots.json
 devos --vault NEW_PATH import vault vault.json   # restore into a new, empty vault
 devos backup vault-backup.sqlite3
+devos queue set ID to_read --priority high
+devos queue
+devos import github-stars USER --queue
+devos import bibtex library.bib --queue   # needs the bibtex extra
 devos watch ENTITY_ID --every 7d   # opt-in scheduled refresh
 devos refresh --due                 # for cron or Task Scheduler
+devos unwatch ENTITY_ID
 devos changes --unread
 devos changes show CHANGE_ID
+devos changes mark --all            # mark every unread change seen
 devos trail PAPER_ID               # code, models, and datasets for a paper
 devos discover PAPER_ID --import   # import Hugging Face items tagged with it
+devos decide "Use VectorKit over FastIndex" --for ID --against ID --evidence CLAIM_ID
+devos decisions --needs-review     # decisions whose evidence changed
+devos decisions claims ITEM_ID     # claims you can pin as evidence
+devos decisions reaffirm DECISION_ID
 devos report new "December baseline" # a pinned reproducibility report
 devos report add REPORT_ID ITEM_ID ...
+devos report check REPORT_ID       # exits 1 if an item has no pinned version
 devos report export REPORT_ID --markdown report.md --json report.json
 devos bundle create REPORT_ID -o handoff.zip   # report, evidence, notes, decisions in one zip
+devos bundle verify handoff.zip
 devos bundle import handoff.zip --dry-run      # into another vault; items it has are matched
 devos mcp --vault ~/.devos/vault.sqlite3   # needs the mcp extra
 ```
@@ -77,7 +90,7 @@ Exports and backups never overwrite a destination. The JSON export is versioned,
 
 ## Reading queue and imports
 
-`devos queue` shows what you are reading and what to read next; `devos queue set ID to_read` adds an item. `devos import github-stars USER` and `devos import bibtex FILE` (needs `pip install "devos-vault[bibtex]"`) bring in an existing library as normal import jobs; add `--queue` to queue what they import. The web app has a Reading queue page and an "Import a library" option. See [docs/onboarding.md](docs/onboarding.md).
+`devos queue` shows what you are reading and what to read next; `devos queue set ID to_read` adds an item. `devos import github-stars USER` and `devos import bibtex FILE` (needs the `bibtex` extra: `pip install ".[web,bibtex]"` from this checkout) bring in an existing library as normal import jobs; add `--queue` to queue what they import. The web app has a Reading queue page and an "Import a library" option. See [docs/onboarding.md](docs/onboarding.md).
 
 ## Change inbox
 
@@ -86,6 +99,10 @@ Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos
 ## From paper to code
 
 `devos trail PAPER_ID`, or the **From paper to code** panel on a paper, lists the repositories, models, and datasets linked to a paper. Each link is labelled confirmed, author linked, or mentioned from its evidence, and gaps such as "no implementation found" are listed. `devos discover PAPER_ID` finds Hugging Face models and datasets tagged with the paper's arXiv ID so you can import them. See [docs/navigator.md](docs/navigator.md).
+
+## Decision records
+
+`devos decide "Use VectorKit over FastIndex" --for ID --against ID` records what you chose, what you rejected, and why. Pin claims as evidence (find their IDs with `devos decisions claims ID`) or add your own, such as a benchmark you ran. When a pinned claim or a chosen or rejected item changes, the decision is flagged for review in the same step that adds the change to the inbox. `devos decisions reaffirm ID` pins the current evidence and clears the flag; `retire` keeps the record but stops flagging it. The web app has a Decisions page and a **Record why** button on every item. See [docs/decisions.md](docs/decisions.md).
 
 ## Pinned reproducibility reports
 
@@ -97,12 +114,12 @@ A report collects the papers, code, models, and datasets behind a result, each p
 
 ## Agent access (MCP)
 
-`pip install "devos-vault[mcp]"`, then point an MCP client at `devos mcp`. Agents can search the vault and read facts with their source URL, snapshot date, locator, open conflicts, and known gaps. Access is read-only and stdio-only. See [docs/mcp.md](docs/mcp.md) for client setup and the response shape.
+Install the `mcp` extra (`pip install ".[web,mcp]"` from this checkout), then point an MCP client at `devos mcp`. Agents can search the vault and read facts with their source URL, snapshot date, locator, open conflicts, and known gaps. Twelve tools cover search, items and evidence, graph neighbours, downstream impact, reviews, the reading queue, the change inbox, paper trails, decisions, and reports. Access is read-only and stdio-only. See [docs/mcp.md](docs/mcp.md) for client setup and the response shape.
 
 ## Develop and verify
 
 ```powershell
-python -m pip install -e ".[web,dev]"
+python -m pip install -e ".[web,dev,bibtex,mcp]"
 python -m unittest discover -q
 python -m ruff check src tests tools
 python -m mypy src
@@ -115,4 +132,4 @@ cd ..
 python -m pip wheel . --no-deps --wheel-dir dist
 ```
 
-`npm run build` writes the packaged UI into `src/devos/web_dist`. The default test suite uses fixture transports and makes no live HTTP requests. CI tests Python 3.11–3.14 on Windows and Linux, builds the UI, and tests an installed wheel. The adapter contract is `devos.ports.Adapter`; external packages can register entry points under `devos.adapters` and are loaded only when selected explicitly.
+`npm run build` writes the packaged UI into `src/devos/web_dist`. The default test suite uses fixture transports and makes no live HTTP requests; MCP and BibTeX tests are skipped when their extras are not installed. CI tests Python 3.11–3.14 on Windows and Linux, builds the UI, and tests an installed wheel. The adapter contract is `devos.ports.Adapter`; external packages can register entry points under `devos.adapters` and are loaded only when selected explicitly.
