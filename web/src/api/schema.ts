@@ -1564,6 +1564,18 @@ export interface components {
             created_at: string;
             /** Updated At */
             updated_at: string;
+            /**
+             * Target Count
+             * @default 0
+             */
+            target_count: number;
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /** First Input */
+            first_input?: string | null;
         };
         /** LinkInput */
         LinkInput: {

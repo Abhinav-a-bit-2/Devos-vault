@@ -690,6 +690,9 @@ class JobSummary(BaseModel):
     state: str
     created_at: str
     updated_at: str
+    target_count: int = 0
+    failed_count: int = 0
+    first_input: str | None = None
 
 
 class JobDetail(BaseModel):

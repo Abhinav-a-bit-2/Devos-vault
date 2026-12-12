@@ -31,7 +31,12 @@ class VaultService:
         return self.store.entity(entity_id, provenance)
 
     def jobs(self) -> list[dict[str, Any]]:
-        return self.store.all("SELECT id,mode,state,created_at,updated_at FROM jobs ORDER BY created_at DESC,id LIMIT 100")
+        return self.store.all(
+            "SELECT j.id,j.mode,j.state,j.created_at,j.updated_at,"
+            "(SELECT COUNT(*) FROM job_targets t WHERE t.job_id=j.id) AS target_count,"
+            "(SELECT COUNT(*) FROM job_targets t WHERE t.job_id=j.id AND t.state='failed') AS failed_count,"
+            "(SELECT t.input FROM job_targets t WHERE t.job_id=j.id ORDER BY t.rowid LIMIT 1) AS first_input "
+            "FROM jobs j ORDER BY j.created_at DESC,j.id LIMIT 100")
 
     def job(self, job_id: str) -> dict[str, Any]:
         result = self.store.summarize(job_id)

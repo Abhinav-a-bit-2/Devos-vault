@@ -21,12 +21,21 @@ typography:
   caption:
     fontSize: 11px
     fontWeight: 500
-  body-small:
+  mono-small:
     fontSize: 12px
     fontWeight: 400
+  body-small:
+    fontSize: 13px
+    fontWeight: 400
+  label:
+    fontSize: 13px
+    fontWeight: 600
   body:
     fontSize: 14px
     fontWeight: 400
+  body-strong:
+    fontSize: 14px
+    fontWeight: 600
   title-small:
     fontSize: 16px
     fontWeight: 650
@@ -36,6 +45,13 @@ typography:
   heading:
     fontSize: 27px
     fontWeight: 650
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+  2xl: 32px
 rounded:
   sm: 4px
   md: 6px
@@ -45,12 +61,19 @@ rounded:
 
 # Devos design system
 
-Written 2026-12-11 from the look the app already has, so that pages can be checked against it (the design-qe skill reads the tokens above). It is the target for new and audited surfaces. Older parts of the app still use one-off grays and sizes below 11px; move them onto these tokens when you touch them.
+Written 2026-12-11 from the look the app already has and revised 2026-12-12 for a larger type scale and motion, so that pages can be checked against it (the design-qe skill reads the tokens above). It is the target for new and audited surfaces. Older parts of the app still use one-off grays and sizes below 11px; move them onto these tokens when you touch them.
 
 ## Rules
 
 - **Text contrast.** Every text colour must reach 4.5:1 on its background (WCAG AA). `ink-muted` is the lightest text colour allowed on `surface` and `canvas`. Placeholder and disabled text are the only exceptions.
-- **Type scale.** 11px is the smallest size, for captions, chips, and counts. Body copy in panels is 12px; reading text such as descriptions is 12px to 14px with line height 1.45 to 1.7. All-caps labels get 0.06em or more letter spacing.
+- **Type scale.** 11px is the smallest size, for chips, counts, and all-caps labels only. Row text, labels, buttons, and metadata are 13px; titles in rows and reading text such as descriptions are 14px with line height 1.5 to 1.7. 12px is for monospace values (hashes, revisions). All-caps labels get 0.06em or more letter spacing. Headings use -0.02em tracking. Weights are 400, 500, 600, and 650 (headings).
+- **Font.** Inter Variable is bundled (Latin and Latin Extended, SIL Open Font License); other scripts fall back to the system font.
+- **Tokens in CSS.** Every token above exists as a CSS variable in `web/src/style.css` (`--ink`, `--text-sm`, `--space-3`, `--radius-md`, and so on). New rules use the variables, never raw values.
+- **Page status.** Each page opens with its heading, one sentence, and a status line of pills that say what needs you (warning) or that all is clear (success). No shared tagline.
+- **Two-pane pages.** On desktop the detail pane stays in view (sticky) and opens the first item when that has no side effect; on screens 850px wide or less an empty detail pane is hidden.
+- **Phone navigation.** A bottom tab bar: Library, Inbox, Queue, Decisions, and More (a sheet with the other sections). Counts stay visible on the tabs.
+- **Motion.** Buttons scale to 0.97 on press (160ms, `--ease-out`). Dialogs fade and scale from 0.97 (200ms); the drawer slides from the right and the phone sheet rises from the bottom (300ms, `--ease-drawer`). Nothing else exceeds 300ms. Keyboard actions and typing never animate. Hover effects only apply on devices with a fine pointer. Under reduced motion, movement and scaling are dropped and short fades stay.
+- **Feedback.** Actions that change state (mark done, dismiss, merge, retire, import) confirm with a toast (Sonner, bottom right; above the tab bar on phones). Reversible actions offer Undo in the toast.
 - **Links and text buttons** use `primary-text`. Filled buttons use `primary` with white text.
 - **Status colours carry one meaning each.** `success` means confirmed or done, `warning` means needs attention or not imported, `danger` means failed or destructive, `lineage` means a derived relationship. Do not reuse `primary-soft` chips for a status, because blue reads as a link.
 - **Never colour alone.** Each status chip has a word, and icons that carry meaning have a label.
