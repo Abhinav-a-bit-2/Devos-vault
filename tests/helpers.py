@@ -57,6 +57,10 @@ class OfflineTransport:
 class VaultCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # Cleanups run after tearDown and in reverse order, so registering this first makes the
+        # folder go last: every store a test opens (and closes via addCleanup) is shut by then.
+        # Windows refuses to delete a SQLite file that still has an open connection.
+        self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "vault.sqlite3"
         self.store = SQLiteStore(self.path, create=True)
         self.vault = VaultService(self.store)
@@ -66,7 +70,6 @@ class VaultCase(unittest.TestCase):
     def tearDown(self):
         self.env.stop()
         self.store.close()
-        self.tmp.cleanup()
 
     def ingest(self, metadata=None, text="Vector search for local vaults.", **kwargs):
         transport = FakeTransport({
