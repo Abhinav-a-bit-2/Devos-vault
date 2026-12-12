@@ -17,6 +17,20 @@ colors:
   danger-soft: "#fff3f3"
   lineage: "#6c5a99"
   lineage-soft: "#f3f0fa"
+  project-blue: "#4560c0"
+  project-blue-soft: "#edf1fc"
+  project-green: "#2f7a55"
+  project-green-soft: "#e9f6ef"
+  project-amber: "#8a6420"
+  project-amber-soft: "#fbf4e6"
+  project-purple: "#6c4fa0"
+  project-purple-soft: "#f3effb"
+  project-rose: "#a8475a"
+  project-rose-soft: "#fbeef1"
+  project-teal: "#276f73"
+  project-teal-soft: "#e7f4f4"
+  project-slate: "#4f5d74"
+  project-slate-soft: "#eef1f5"
 typography:
   caption:
     fontSize: 11px
@@ -77,6 +91,8 @@ Written 2026-12-11 from the look the app already has and revised 2026-12-12 for 
 - **Links and text buttons** use `primary-text`. Filled buttons use `primary` with white text.
 - **Status colours carry one meaning each.** `success` means confirmed or done, `warning` means needs attention or not imported, `danger` means failed or destructive, `lineage` means a derived relationship. Do not reuse `primary-soft` chips for a status, because blue reads as a link.
 - **Never colour alone.** Each status chip has a word, and icons that carry meaning have a label.
+- **Project colours.** A project's colour (the `project-*` pairs) marks only that project: its initial mark, the picker, and the colour choice. The colour is never the only cue; the project's name is always beside it. Status colours keep their own meanings inside a project.
+- **Visibility switch.** Pages that a project filters show a three-way switch, Project only, Related, and Whole vault, with one sentence under it that says what is shown. Items in the project are marked “In project” with a word, not a colour alone.
 - **Touch targets.** Interactive elements are at least 32px tall on desktop and 44px on screens 600px wide or less.
 - **Focus.** Keep the global 3px focus outline; never remove it.
 - **Radii.** 4px chips, 6px controls and rows, 8px panels, 10px page cards.

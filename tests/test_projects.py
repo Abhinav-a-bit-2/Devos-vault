@@ -172,12 +172,15 @@ class VisibilityTests(ProjectCase):
     def test_library_search_queue_changes_and_graph_respect_scope(self):
         page = self.vault.browse(project=self.thesis, scope="project")
         self.assertEqual(self.ids(page), {self.paper, self.model})
-        self.assertEqual(page["outside"], 3)  # dataset, note, and the project itself
+        self.assertEqual(page["outside"], 2)  # dataset and note; projects are not listed as items
+        listed = self.vault.browse()
+        self.assertNotIn("project", {row["type_key"] for row in listed["items"]})
+        self.assertEqual(self.vault.browse(entity_type="project")["total"], 1)
         self.assertTrue(all(row["in_project"] for row in page["items"]))
         search = self.vault.browse(query="dense", project=self.thesis, scope="project")
         self.assertEqual(self.ids(search), {self.paper, self.model})
         search = self.vault.browse(query="identifiers", project=self.thesis, scope="project")
-        self.assertEqual((search["total"], search["outside"]), (0, 2))  # the dataset and the project's own goal
+        self.assertEqual((search["total"], search["outside"]), (0, 1))  # the dataset; the project's own goal is not an item
         reading = ReadingQueue(self.store).list(entity_ids=self.projects.scoped_ids(self.thesis, "project"))
         self.assertEqual(self.ids(reading), {self.paper})
         reading = ReadingQueue(self.store).list(entity_ids=self.projects.scoped_ids(self.thesis, "related"))

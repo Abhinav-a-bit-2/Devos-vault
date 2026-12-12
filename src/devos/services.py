@@ -54,7 +54,7 @@ class VaultService:
 
     def overview(self) -> dict[str, Any]:
         counts = self.store.all("SELECT type_key,count(*) AS count FROM entities WHERE merged_into_id IS NULL GROUP BY type_key")
-        return {"entities": sum(row["count"] for row in counts), "by_type": {row["type_key"]: row["count"] for row in counts},
+        return {"entities": sum(row["count"] for row in counts if row["type_key"] != "project"), "by_type": {row["type_key"]: row["count"] for row in counts},
                 "relations": self.store.one("SELECT count(DISTINCT edge_id) AS n FROM claims WHERE edge_id IS NOT NULL AND state='active'")["n"],
                 "sources": self.store.one("SELECT count(*) AS n FROM sources")["n"],
                 "active_jobs": self.store.one("SELECT count(*) AS n FROM jobs WHERE state IN ('pending','running','retry_wait')")["n"],
@@ -77,18 +77,21 @@ class VaultService:
             raise DevosError("invalid_input", "Invalid entity filter or page size.")
         project_id = ProjectService(self.store).resolve(project) if project else None
         clause, scope_args = scope_clause(project_id, scope, "e.id")
+        # Projects are containers, not research items: list them only when asked for by type.
+        hide = "" if entity_type else " AND e.type_key<>'project'"
+        clause = hide + clause
         if query.strip():
             rows = self.search(query, limit=limit, offset=offset, entity_type=entity_type, within=(clause, scope_args))
             terms = " AND ".join('"' + term.replace('"', '""') + '"' for term in query.split())
             count = ("SELECT count(*) AS n FROM entity_search JOIN entities e ON e.id=entity_search.entity_id "
                      "WHERE entity_search MATCH ? AND (? IS NULL OR e.type_key=?)")
             total = self.store.one(count + clause, (terms, entity_type, entity_type, *scope_args))["n"]
-            everything = self.store.one(count, (terms, entity_type, entity_type))["n"] if clause else total
+            everything = self.store.one(count + hide, (terms, entity_type, entity_type))["n"] if clause != hide else total
         else:
             rows = self.store.all("SELECT e.id,e.type_key,v.name,v.description,v.canonical_url FROM entities e JOIN entity_views v ON v.entity_id=e.id WHERE e.merged_into_id IS NULL AND (? IS NULL OR e.type_key=?)" + clause + " ORDER BY e.updated_at DESC,e.id LIMIT ? OFFSET ?", (entity_type, entity_type, *scope_args, limit, offset))
             count = "SELECT count(*) AS n FROM entities e WHERE e.merged_into_id IS NULL AND (? IS NULL OR e.type_key=?)"
             total = self.store.one(count + clause, (entity_type, entity_type, *scope_args))["n"]
-            everything = self.store.one(count, (entity_type, entity_type))["n"] if clause else total
+            everything = self.store.one(count + hide, (entity_type, entity_type))["n"] if clause != hide else total
         for row in rows:
             row["reference_only"] = not bool(self.store.one("SELECT id FROM claims WHERE entity_id=? AND origin IN ('manual','extracted') AND state='active' LIMIT 1", (row["id"],)))
             row["connections"] = self.store.one("SELECT count(DISTINCT e.id) AS n FROM edges e JOIN claims c ON c.edge_id=e.id AND c.state='active' WHERE e.subject_id=? OR e.object_id=?", (row["id"], row["id"]))["n"]

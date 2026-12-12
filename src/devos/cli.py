@@ -355,8 +355,8 @@ def _projects_text(result: dict[str, Any]) -> str:
         lines.append(f"{item['name']}{archived}  {item['id']}")
         if item["goal"]:
             lines.append(f"  {_value_text(item['goal'], 100)}")
-        lines.append(f"  {counts['research']} research · {counts['reading']} reading · {counts['decisions']} decisions · "
-                     f"{counts['experiments']} experiments")
+        lines.append(f"  {_count(counts['research'], 'item')} · {counts['reading']} to read · "
+                     f"{_count(counts['decisions'], 'decision')} · {_count(counts['experiments'], 'experiment')}")
     if result["archived_count"] and not any(item["status"] == "archived" for item in result["items"]):
         lines.append(f"{result['archived_count']} archived; show them with --all")
     return "\n".join(lines)
@@ -407,6 +407,10 @@ def _project_text(home: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
 def timeline_text(entry: dict[str, Any]) -> str:
     """One timeline entry in plain words."""
     kind, payload = entry["kind"], entry["payload"]
@@ -431,9 +435,11 @@ def timeline_text(entry: dict[str, Any]) -> str:
         return f"{name} was merged into the same item saved twice"
     if kind == "decision_state_changed":
         status = payload.get("status", "")
-        if status == "active" and payload.get("from") == "active":
-            return f"Reviewed the decision “{name}”"
-        return f"Decision “{name}” is now {DECISION_TEXT.get(status, status).lower()}"
+        if status == "needs_review":
+            return f"Decision “{name}” needs review: its evidence changed"
+        if status == "retired":
+            return f"Archived the decision “{name}”"
+        return f"Reviewed the decision “{name}”"
     if kind == "experiment_logged":
         return f"Logged the experiment “{name}”"
     if kind == "experiment_updated":

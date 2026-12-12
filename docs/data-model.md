@@ -47,6 +47,9 @@ The general graph may contain cycles. Type-specific validation can flag suspicio
 | `merge_events` | `id PK`, surviving/redirected entity IDs, actor, reason, time, before/after identity and claim mapping; preserves merge audit history |
 | `job_events` | `job_id`, monotonic sequence, time, target/stage/status, safe payload; PRIMARY KEY(job_id, sequence) |
 | `entity_views` | `entity_id PK`, selected name/description/canonical URL/metadata, contributing claim IDs, projection policy version; rebuildable |
+| `project_state` | `project_id PK`, status (active, archived), colour, sort order, `archived_at`; a project's name and goal are claims on its entity |
+| `project_events` | `seq PK`, `project_id`, nullable `entity_id`, kind, actor, time, payload JSON; append-only (triggers refuse UPDATE and DELETE) |
+| `project_members` | `project_id`, `entity_id`, role, note, tags, added time and actor; PRIMARY KEY(project_id, entity_id); a projection rebuilt from `project_events` |
 | `entity_search` | FTS5 projection of resolved names, descriptions, README text, and notes; entity ID maps to the corresponding view |
 
 The SQL migration will translate XOR subjects, conditional provenance rules, JSON validation, enum values, uniqueness, and foreign keys into constraints wherever possible. The service enforces constraints that depend on type-registry semantics and canonical JSON. Index identifiers, active claims by subject/predicate/source/scope, job eligibility, and edges in both traversal directions. FTS/projection updates share the graph transaction.

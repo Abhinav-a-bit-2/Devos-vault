@@ -38,6 +38,24 @@ export type ReportStatus = ReportItem['status'];
 export type ReportExport = components['schemas']['ReportExport'];
 export type ReportRefresh = components['schemas']['ReportRefresh'];
 export type BundleCreated = components['schemas']['BundleCreated'];
+export type Scope = 'project' | 'related' | 'vault';
+export type ProjectSummary = components['schemas']['ProjectSummary'];
+export type ProjectList = components['schemas']['ProjectList'];
+export type ProjectHome = components['schemas']['ProjectHome'];
+export type ProjectItem = components['schemas']['ProjectItem'];
+export type ProjectItems = components['schemas']['ProjectItems'];
+export type ProjectDecision = components['schemas']['ProjectDecision'];
+export type Membership = components['schemas']['Membership'];
+export type EntityMembership = components['schemas']['EntityMembership'];
+export type TimelineEntry = components['schemas']['TimelineEntry'];
+export type Timeline = components['schemas']['Timeline'];
+export type ExperimentSummary = components['schemas']['ExperimentSummary'];
+export type ExperimentDetail = components['schemas']['ExperimentDetail'];
+export type ExperimentEdit = components['schemas']['ExperimentEdit'];
+export type ProjectColor = NonNullable<components['schemas']['ProjectInput']['color']>;
+export type MemberRole = NonNullable<components['schemas']['MemberEdit']['role']>;
+export type ExperimentStatus = NonNullable<ExperimentEdit['status']>;
+export type MetricRow = components['schemas']['MetricRow'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -49,14 +67,16 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
   return value as T;
 }
 function endpoint(path: ApiPath) { return path; }
+const enc = encodeURIComponent;
+function inProject(project: string, scope: Scope) { return project ? `&project=${enc(project)}&scope=${scope}` : ''; }
 export const api = {
   stats: () => request<Stats>(endpoint('/api/overview')),
-  entities: (q = '', type = '', offset = 0, signal?: AbortSignal) => request<Page>(`${endpoint('/api/entities')}?q=${encodeURIComponent(q)}&limit=30&offset=${offset}${type ? `&type=${encodeURIComponent(type)}` : ''}`, 'GET', undefined, signal),
+  entities: (q = '', type = '', offset = 0, signal?: AbortSignal, project = '', scope: Scope = 'vault') => request<Page>(`${endpoint('/api/entities')}?q=${encodeURIComponent(q)}&limit=30&offset=${offset}${type ? `&type=${encodeURIComponent(type)}` : ''}${inProject(project, scope)}`, 'GET', undefined, signal),
   entity: (id: string) => request<Entity>(`/api/entities/${encodeURIComponent(id)}`),
   add: (body: NewEntity) => request<Entity>(endpoint('/api/entities'), 'POST', body),
   edit: (id: string, body: components['schemas']['EntityEdit']) => request<Entity>(`/api/entities/${encodeURIComponent(id)}`, 'PATCH', body),
   link: (body: components['schemas']['LinkInput']) => request<components['schemas']['Relation']>(endpoint('/api/links'), 'POST', body),
-  graph: (root = '', limit = 80) => request<Graph>(`${endpoint('/api/graph')}?limit=${limit}${root ? `&root=${encodeURIComponent(root)}` : ''}`),
+  graph: (root = '', limit = 80, project = '', scope: Scope = 'related') => request<Graph>(`${endpoint('/api/graph')}?limit=${limit}${root ? `&root=${encodeURIComponent(root)}` : ''}${inProject(project, scope)}`),
   impact: (id: string, depth = 3) => request<Impact>(`/api/impact/${encodeURIComponent(id)}?depth=${depth}`),
   jobs: () => request<JobSummary[]>(endpoint('/api/jobs')),
   job: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}`),
@@ -65,7 +85,7 @@ export const api = {
   reviews: (state: 'open' | 'resolved' | 'all' = 'open') => request<Review[]>(`${endpoint('/api/reviews')}?state=${state}`),
   review: (id: string) => request<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}`),
   resolveReview: (id: string, body: components['schemas']['ReviewResolution']) => request<ReviewDetail>(`/api/reviews/${encodeURIComponent(id)}/resolve`, 'POST', body),
-  queue: (states: QueueState[]) => request<QueuePage>(`${endpoint('/api/queue')}?limit=200&${states.map(state => `state=${state}`).join('&')}`),
+  queue: (states: QueueState[], project = '', scope: Scope = 'project') => request<QueuePage>(`${endpoint('/api/queue')}?limit=200&${states.map(state => `state=${state}`).join('&')}${inProject(project, scope)}`),
   setQueue: (id: string, body: components['schemas']['QueueInput']) => request<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, 'PUT', body),
   removeFromQueue: (id: string) => request<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, 'DELETE', {}),
   importStars: (body: components['schemas']['StarsImport']) => request<ImportResult>(endpoint('/api/imports/github-stars'), 'POST', body),
@@ -100,5 +120,19 @@ export const api = {
   refreshReport: (id: string) => request<ReportRefresh>(`/api/reports/${encodeURIComponent(id)}/refresh`, 'POST', {}),
   exportReport: (id: string) => request<ReportExport>(`/api/reports/${encodeURIComponent(id)}/export`, 'POST', {}),
   createBundle: (id: string) => request<BundleCreated>(`/api/reports/${encodeURIComponent(id)}/bundle`, 'POST', { include_raw: false }),
+  projects: (includeArchived = false) => request<ProjectList>(`${endpoint('/api/projects')}?include_archived=${includeArchived}`),
+  projectHome: (id: string) => request<ProjectHome>(`/api/projects/${enc(id)}`),
+  createProject: (body: components['schemas']['ProjectInput']) => request<ProjectSummary>(endpoint('/api/projects'), 'POST', body),
+  editProject: (id: string, body: components['schemas']['ProjectEdit']) => request<ProjectSummary>(`/api/projects/${enc(id)}`, 'PATCH', body),
+  archiveProject: (id: string, archived: boolean) => request<ProjectSummary>(`/api/projects/${enc(id)}/archive`, 'POST', { archived }),
+  projectItems: (id: string, panel: 'research' | 'reading', scope: Scope, q = '', offset = 0, limit = 20) => request<ProjectItems>(`/api/projects/${enc(id)}/items?panel=${panel}&scope=${scope}&q=${enc(q)}&limit=${limit}&offset=${offset}`),
+  addMembers: (id: string, entityIds: string[], role: MemberRole | null = null) => request<components['schemas']['MembersAdded']>(`/api/projects/${enc(id)}/members`, 'PUT', { entity_ids: entityIds, role }),
+  editMember: (id: string, entityId: string, body: components['schemas']['MemberEdit']) => request<Membership>(`/api/projects/${enc(id)}/members/${enc(entityId)}`, 'PATCH', body),
+  removeMember: (id: string, entityId: string, reason = '') => request<components['schemas']['MemberRemoved']>(`/api/projects/${enc(id)}/members/${enc(entityId)}`, 'DELETE', { reason: reason || null }),
+  timeline: (id: string, before = 0, limit = 30) => request<Timeline>(`/api/projects/${enc(id)}/timeline?limit=${limit}${before ? `&before=${before}` : ''}`),
+  entityProjects: (id: string) => request<EntityMembership[]>(`/api/entities/${enc(id)}/projects`),
+  experiment: (id: string) => request<ExperimentDetail>(`/api/experiments/${enc(id)}`),
+  createExperiment: (body: components['schemas']['ExperimentInput']) => request<ExperimentDetail>(endpoint('/api/experiments'), 'POST', body),
+  editExperiment: (id: string, body: ExperimentEdit) => request<ExperimentDetail>(`/api/experiments/${enc(id)}`, 'PATCH', body),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

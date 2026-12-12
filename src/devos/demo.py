@@ -225,6 +225,8 @@ def build(path: Path) -> dict[str, Any]:
     """Create the demo vault at ``path``, which must not exist yet."""
     from devos.changes import ChangeService
     from devos.decisions import DecisionService
+    from devos.experiments import ExperimentService
+    from devos.projects import ProjectService
     from devos.queue import ReadingQueue
     from devos.reports import ReportService
     from devos.services import IngestService, VaultService
@@ -275,15 +277,37 @@ def build(path: Path) -> dict[str, Any]:
         queue.set(ids["orbit-labs/rag-pipeline"], "to_read", priority="high")
         queue.set(ids["arxiv:1706.03762"], "done")
 
+        projects = ProjectService(store)
+        search = projects.create("Notes app: on-device search", color="blue",
+                                 goal="Pick a vector search library that runs on a laptop without a GPU, and show it is fast enough.")
+        projects.add(search["id"], [ids["lumen-ai/vectorkit"], ids["lumen-ai/fastindex"], ids["arxiv:1702.08734"]], role="source")
+        projects.add(search["id"], [ids["orbit-labs/rag-pipeline"], ids["arxiv:2005.11401"]], role="reference")
+        projects.add(search["id"], [notes])
+        projects.update_member(search["id"], ids["lumen-ai/vectorkit"], note="Current choice. CPU only, MIT licensed.")
+        lora = projects.create("Course project: LoRA fine-tune", color="purple",
+                               goal="Fine-tune a small model with LoRA on one 24 GB GPU and write up what worked.")
+        projects.add(lora["id"], [ids["notesmith/lora-lab"], ids["arxiv:2106.09685"]], role="source")
+
         decisions = DecisionService(store)
         decisions.create(
-            "Use VectorKit over FastIndex for local search",
+            "Use VectorKit over FastIndex for local search", project=search["id"],
             context="The notes app needs on-device semantic search on laptops without a GPU.",
             outcome="VectorKit: CPU-only, MIT licensed, and small enough to bundle. Revisit FastIndex if we add a server tier.",
             chosen=[ids["lumen-ai/vectorkit"]], rejected=[ids["lumen-ai/fastindex"]],
             local_evidence=[{"text": "My benchmark: 18 ms p95 on 200k vectors, M2 laptop", "role": "supports"}])
         decisions.create("Fine-tune with LoRA instead of full fine-tuning", context="We have one 24 GB GPU.",
-                         outcome="LoRA via lora-lab scripts.", chosen=[ids["notesmith/lora-lab"]])
+                         outcome="LoRA via lora-lab scripts.", chosen=[ids["notesmith/lora-lab"]], project=lora["id"])
+
+        experiments = ExperimentService(store)
+        experiments.create("VectorKit latency on 200k notes", project=search["id"], uses=[ids["lumen-ai/vectorkit"]],
+                           run_status="completed", objective="Is search fast enough on a laptop?",
+                           metrics=[{"name": "p95 latency", "value": 18, "unit": "ms"},
+                                    {"name": "recall@10", "value": 0.94, "unit": ""}],
+                           conclusion="Fast enough. Keep VectorKit.")
+        experiments.create("FastIndex on CPU only", project=search["id"], uses=[ids["lumen-ai/fastindex"]],
+                           run_status="failed", result="Would not build without CUDA.")
+        experiments.create("Rank 8 vs rank 16 adapters", project=lora["id"], run_status="running",
+                           hypothesis="Rank 8 is as good as 16 for this dataset.")
 
         reports = ReportService(store, transport=transport)
         report = reports.create("RAG baseline, December", description="Everything the December RAG baseline ran on.")

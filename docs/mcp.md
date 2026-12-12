@@ -75,9 +75,15 @@ Every tool returns the same envelope, plus tool-specific keys:
 | `get_decision(decision_id)` | A decision record: title, context, why, chosen and rejected items, and its evidence. Each evidence claim is a fact with `evidence_role` (supports or against) and `pin` (pinned, or current when the source changed since). `flags` say why it needs review. See [decisions.md](decisions.md). |
 | `decisions_for(entity_id, include_retired=false)` | Decisions that chose, rejected, or cite evidence about an item (`involvement`), needing review first. |
 | `describe_report(report_id)` | A pinned reproducibility report: each item with its role, `status` (pinned, newer, missing, unversioned), pinned revision, newest revision seen, and how to fetch that exact version. Revision claims are facts with provenance; items without a pinned version are listed under `missing`. See [reports.md](reports.md). |
+| `list_projects(include_archived=false)` | The user's projects with their goal and counts. |
+| `get_project(project, scope="project", limit=50)` | One project's home: goal, research items, reading, decisions, and experiments. `scope` is project, related (one link away), or vault; each item says whether it is in the project, with its role and note. |
+| `project_timeline(project, limit=30)` | What happened in a project, newest first, including changes in the sources of its items. |
+| `get_experiment(experiment_id)` | An experiment: objective, hypothesis, setup, environment, code reference, metrics, status, result, and conclusion, each as a fact. |
 | `reading_queue(state="active", limit=20)` | The reading queue: reading, then to read by priority and age, with when each status was set. `state` is active, to_read, reading, done, or all. Each item's status claim is a fact. |
 
 The resource `devos://entity/{id}` returns the same JSON as `get_entity`.
+
+`search`, `reading_queue`, and `list_changes` also take `project` and `scope`. Projects are read-only here like everything else: agents never add, remove, or annotate project items. See [projects.md](projects.md).
 
 ## Not in this version
 

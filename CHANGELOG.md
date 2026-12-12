@@ -4,6 +4,19 @@ Notable changes to Devos. The format follows [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+The vault schema goes from version 7 to version 8.
+
+### Added
+
+- **Projects.** Group the papers, code, notes, decisions, and experiments behind one piece of work, without moving or copying items. Each item has a role, note, and tags per project; every change goes to an append-only project log, and the timeline also shows source changes to project items. Lists switch between **Project only**, **Related** (one link away), and **Whole vault**. `devos project`, `--project` on queue, search, decide, imports, and extract, the `/api/projects` endpoints, and a project picker, project home, and item Projects section in the web app. See [docs/projects.md](docs/projects.md).
+- **Experiments.** Log what you tried with only a title, then add objective, hypothesis, setup, environment (`--capture-env`), code reference, metrics, status, result, files, and conclusion: `devos exp`, `/api/experiments`, and quick log on the project home.
+- **Read-only MCP tools for projects:** `list_projects`, `get_project`, `project_timeline`, and `get_experiment`; `search`, `reading_queue`, and `list_changes` accept `project` and `scope`.
+- The demo vault has two projects with decisions and experiments.
+
+### Changed
+
+- The Library no longer lists projects themselves as items.
+
 ## [0.4.0] - 2026-12-12
 
 First release published to PyPI. The vault schema goes from version 2 to version 7.
