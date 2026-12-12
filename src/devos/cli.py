@@ -121,8 +121,10 @@ def parser() -> argparse.ArgumentParser:
     queue_remove.add_argument("id")
     queue_history = queue_commands.add_parser("history", help="Every status an item has had")
     queue_history.add_argument("id")
-    imports = commands.add_parser("import", help="Bring in GitHub stars or a BibTeX library")
+    imports = commands.add_parser("import", help="Restore a vault export, or bring in GitHub stars or a BibTeX library")
     import_commands = imports.add_subparsers(dest="import_command", required=True)
+    restore = import_commands.add_parser("vault", help="Restore a devos export into a new, empty vault (--vault NEW_PATH)")
+    restore.add_argument("file", type=Path, help="A JSON file written by devos export")
     stars = import_commands.add_parser("github-stars", help="Import a user's public starred repositories")
     stars.add_argument("user")
     stars.add_argument("--limit", type=int, default=100, help="Most recent stars to import (1-1000, default 100)")
@@ -233,6 +235,19 @@ def parser() -> argparse.ArgumentParser:
     report_export.add_argument("id")
     report_export.add_argument("--markdown", type=Path, metavar="PATH", help="Write Markdown to a new file")
     report_export.add_argument("--json", dest="json_path", type=Path, metavar="PATH", help="Write JSON to a new file")
+    bundle = commands.add_parser("bundle", help="Hand a report to another Devos vault as one zip")
+    bundle_commands = bundle.add_subparsers(dest="bundle_command", required=True)
+    bundle_check = bundle_commands.add_parser("check", help="What a bundle of a report would hold and which versions it lacks")
+    bundle_check.add_argument("id", metavar="REPORT")
+    bundle_create = bundle_commands.add_parser("create", help="Write a report, its evidence, notes, and decisions to a zip")
+    bundle_create.add_argument("id", metavar="REPORT")
+    bundle_create.add_argument("-o", "--output", type=Path, required=True, help="New .zip file (never overwritten)")
+    bundle_create.add_argument("--include-raw", action="store_true", help="Also carry raw source snapshots")
+    bundle_verify = bundle_commands.add_parser("verify", help="Check a bundle's files against its manifest")
+    bundle_verify.add_argument("file", type=Path)
+    bundle_import = bundle_commands.add_parser("import", help="Import a bundle; items you already have are matched")
+    bundle_import.add_argument("file", type=Path)
+    bundle_import.add_argument("--dry-run", action="store_true", help="Show what would change and write nothing")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -425,6 +440,43 @@ def _reports_text(items: list[dict[str, Any]]) -> str:
     return "\n".join(f"{item['id']}  {item['title']}\n  {_report_counts(item['counts'])}" for item in items)
 
 
+def _bundle_check_text(result: dict[str, Any]) -> str:
+    size = result["bundle"]
+    lines = [f"{result['title']}: {_report_counts(result['counts'])}",
+             f"A bundle would carry {size['entities']} items, {size['links']} links, and {size['claims']} facts."]
+    for item in result["missing"]:
+        lines.append(f"  MISSING {item['entity']['name']} ({item['entity']['id']})")
+    if result["missing"]:
+        lines.append("The receiver may get different versions of these. Pin them with devos report pin first.")
+    return "\n".join(lines)
+
+
+def _bundle_created_text(result: dict[str, Any]) -> str:
+    record = result["bundle"]
+    lines = [f"Wrote {result['output']}: {record['item_count']} items, manifest SHA-256 {record['manifest_sha256']}."]
+    if result["missing"]:
+        lines.append(f"{len(result['missing'])} items have no pinned version: "
+                     + ", ".join(item["name"] for item in result["missing"]))
+    return "\n".join(lines)
+
+
+def _bundle_import_text(result: dict[str, Any]) -> str:
+    counts = result["counts"]
+    verb = "Would import" if result["dry_run"] else "Imported"
+    lines = [f"{verb} {result['title']} as report {result['report_id']}.",
+             f"  {counts['entities_new']} new items, {counts['entities_matched']} matched to items you already have.",
+             f"  {counts['claims_added']} facts added ({counts['claims_as_history']} kept as history because you "
+             f"already have a current value), {counts['claims_already_present']} already present.",
+             f"  {counts['links_added']} links added."]
+    if counts["reviews_opened"]:
+        lines.append(f"  {counts['reviews_opened']} identity reviews opened: devos reviews list")
+    if result["missing"]:
+        lines.append(f"  {len(result['missing'])} items in the bundle have no pinned version.")
+    if result["dry_run"]:
+        lines.append("Nothing was written (--dry-run).")
+    return "\n".join(lines)
+
+
 def _report_text(report: dict[str, Any]) -> str:
     lines = [f"{report['title']}  ({report['id']})", _report_counts(report["counts"])]
     for item in report["items"]:
@@ -493,6 +545,15 @@ def _job_text(job: dict[str, Any]) -> str:
     return f"Job {job['id']}: {job['state']}, {changes} change(s) found"
 
 
+def _remove_vault(path: Path) -> None:
+    """Delete a vault this command created, with its WAL files, after a failed restore."""
+    path = path.expanduser()
+    for suffix in ("", "-wal", "-shm"):
+        candidate = path.with_name(path.name + suffix)
+        if candidate.exists():
+            candidate.unlink()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     store = None
@@ -517,7 +578,13 @@ def main(argv: list[str] | None = None) -> int:
             # stdout carries the MCP protocol; nothing else may be printed there.
             run_mcp(args.vault)
             return 0
-        store = SQLiteStore(args.vault, create=args.command == "init")
+        restoring = args.command == "import" and args.import_command == "vault"
+        created = restoring and not Path(args.vault).expanduser().exists()
+        if restoring:
+            # Read the export before a vault file exists, so a bad file leaves nothing behind.
+            with args.file.open(encoding="utf-8") as handle:
+                document = json.load(handle)
+        store = SQLiteStore(args.vault, create=args.command == "init" or restoring)
         vault = VaultService(store)
         exit_code = 0
         if args.command == "init":
@@ -616,6 +683,18 @@ def main(argv: list[str] | None = None) -> int:
                 if not args.json:
                     print(_queue_text(result))
                     return 0
+        elif args.command == "import" and args.import_command == "vault":
+            from devos.transfer import restore_vault
+
+            try:
+                result = restore_vault(store, document, origin=args.file.name)
+            except DevosError:
+                if created:
+                    store.close()
+                    store = None
+                    _remove_vault(Path(args.vault))
+                raise
+            result["vault"] = str(Path(args.vault).expanduser().resolve())
         elif args.command == "import":
             importer = ImportService(store)
             if args.import_command == "github-stars":
@@ -789,6 +868,39 @@ def main(argv: list[str] | None = None) -> int:
                     result = reports.show(args.id)
                 if not args.json:
                     print(_report_text(result))
+                    return 0
+        elif args.command == "bundle":
+            from devos.bundles import BundleService, read_file
+
+            bundles = BundleService(store)
+            if args.bundle_command == "check":
+                result = bundles.check(args.id)
+                exit_code = 1 if result["missing"] else 0
+                if not args.json:
+                    print(_bundle_check_text(result))
+                    return exit_code
+            elif args.bundle_command == "create":
+                if args.output.resolve() == store.path:
+                    raise DevosError("invalid_input", "Bundle destination must differ from the vault.")
+                created_bundle = bundles.create(args.id, include_raw=args.include_raw)
+                with args.output.open("xb") as handle:  # never overwrite a file
+                    handle.write(created_bundle["data"])
+                result = {"bundle": created_bundle["bundle"], "output": str(args.output.resolve()),
+                          "missing": created_bundle["manifest"]["missing"]}
+                if not args.json:
+                    print(_bundle_created_text(result))
+                    return 0
+            elif args.bundle_command == "verify":
+                result = bundles.verify(read_file(args.file))
+                if not args.json:
+                    print(f"OK: {result['report']['title']}, {result['entities']} items, made "
+                          f"{str(result['created_at'])[:19]}Z by Devos {result['devos_version']}. "
+                          f"Manifest SHA-256 {result['manifest_sha256']}.")
+                    return 0
+            else:
+                result = bundles.import_bundle(read_file(args.file), dry_run=args.dry_run, origin=args.file.name)
+                if not args.json:
+                    print(_bundle_import_text(result))
                     return 0
         elif args.command == "backup":
             store.backup(args.destination)

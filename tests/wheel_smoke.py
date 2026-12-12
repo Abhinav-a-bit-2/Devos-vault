@@ -23,7 +23,7 @@ def run() -> None:
         assert cli("search", "offline")[0]["id"] == entity["id"]
         assert cli("impact", entity["id"])["nodes"][0]["id"] == entity["id"]
         assert cli("show", entity["id"], "--provenance")["claims"]
-        assert cli("export")["format_version"] == 1
+        assert cli("export")["format_version"] == 2
         # Installed schema must match the newest migration shipped in the wheel.
         expected = subprocess.run([sys.executable, "-I", "-c", (
             "from importlib.resources import files; from devos.storage.sqlite import SCHEMA_VERSION; "

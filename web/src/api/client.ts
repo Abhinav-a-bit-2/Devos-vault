@@ -37,6 +37,7 @@ export type ReportItem = components['schemas']['ReportItem'];
 export type ReportStatus = ReportItem['status'];
 export type ReportExport = components['schemas']['ReportExport'];
 export type ReportRefresh = components['schemas']['ReportRefresh'];
+export type BundleCreated = components['schemas']['BundleCreated'];
 export type NewEntity = components['schemas']['EntityInput'];
 export type NewJob = Omit<components['schemas']['IngestInput'], 'offline' | 'replay'> & Partial<Pick<components['schemas']['IngestInput'], 'offline' | 'replay'>>;
 type ApiPath = keyof paths;
@@ -98,5 +99,6 @@ export const api = {
   pinReportObserved: (id: string) => request<ReportDetail>(`/api/reports/${encodeURIComponent(id)}/pin-observed`, 'POST', {}),
   refreshReport: (id: string) => request<ReportRefresh>(`/api/reports/${encodeURIComponent(id)}/refresh`, 'POST', {}),
   exportReport: (id: string) => request<ReportExport>(`/api/reports/${encodeURIComponent(id)}/export`, 'POST', {}),
+  createBundle: (id: string) => request<BundleCreated>(`/api/reports/${encodeURIComponent(id)}/bundle`, 'POST', { include_raw: false }),
   resume: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}/resume`, 'POST', {}),
 };

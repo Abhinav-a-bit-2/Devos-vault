@@ -2359,6 +2359,55 @@
         }
       }
     },
+    "/api/reports/{report_id}/bundle": {
+      "post": {
+        "summary": "Create Bundle",
+        "operationId": "create_bundle",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/github-stars": {
       "post": {
         "summary": "Import Github Stars",
@@ -2534,6 +2583,114 @@
           "text"
         ],
         "title": "BibtexImport"
+      },
+      "BundleCreated": {
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/BundleRecord"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "data_base64": {
+            "type": "string",
+            "title": "Data Base64"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/BundleMissing"
+            },
+            "type": "array",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle",
+          "filename",
+          "data_base64",
+          "missing"
+        ],
+        "title": "BundleCreated"
+      },
+      "BundleInput": {
+        "properties": {
+          "include_raw": {
+            "type": "boolean",
+            "title": "Include Raw",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BundleInput"
+      },
+      "BundleMissing": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type"
+        ],
+        "title": "BundleMissing"
+      },
+      "BundleRecord": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "collection_id": {
+            "type": "string",
+            "title": "Collection Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "title": "Manifest Sha256"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count"
+          },
+          "missing_count": {
+            "type": "integer",
+            "title": "Missing Count"
+          },
+          "raw_included": {
+            "type": "boolean",
+            "title": "Raw Included"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "collection_id",
+          "created_at",
+          "manifest_sha256",
+          "item_count",
+          "missing_count",
+          "raw_included"
+        ],
+        "title": "BundleRecord"
       },
       "ChangeClaim": {
         "properties": {
@@ -5090,6 +5247,14 @@
             },
             "type": "array",
             "title": "Exports"
+          },
+          "bundles": {
+            "items": {
+              "$ref": "#/components/schemas/BundleRecord"
+            },
+            "type": "array",
+            "title": "Bundles",
+            "default": []
           }
         },
         "type": "object",

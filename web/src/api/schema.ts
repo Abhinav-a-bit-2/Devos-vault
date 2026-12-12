@@ -727,6 +727,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/{report_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Bundle */
+        post: operations["create_bundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/github-stars": {
         parameters: {
             query?: never;
@@ -796,6 +813,50 @@ export interface components {
             queue?: ("to_read" | "reading" | "done") | null;
             /** Priority */
             priority?: ("high" | "normal" | "low") | null;
+        };
+        /** BundleCreated */
+        BundleCreated: {
+            bundle: components["schemas"]["BundleRecord"];
+            /** Filename */
+            filename: string;
+            /** Data Base64 */
+            data_base64: string;
+            /** Missing */
+            missing: components["schemas"]["BundleMissing"][];
+        };
+        /** BundleInput */
+        BundleInput: {
+            /**
+             * Include Raw
+             * @default false
+             */
+            include_raw: boolean;
+        };
+        /** BundleMissing */
+        BundleMissing: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+        };
+        /** BundleRecord */
+        BundleRecord: {
+            /** Id */
+            id: string;
+            /** Collection Id */
+            collection_id: string;
+            /** Created At */
+            created_at: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Item Count */
+            item_count: number;
+            /** Missing Count */
+            missing_count: number;
+            /** Raw Included */
+            raw_included: boolean;
         };
         /** ChangeClaim */
         ChangeClaim: {
@@ -1667,6 +1728,11 @@ export interface components {
             counts: components["schemas"]["ReportCounts"];
             /** Exports */
             exports: components["schemas"]["ReportExportRecord"][];
+            /**
+             * Bundles
+             * @default []
+             */
+            bundles: components["schemas"]["BundleRecord"][];
         };
         /** ReportExport */
         ReportExport: {
@@ -3643,6 +3709,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportExport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundleInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleCreated"];
                 };
             };
             /** @description Validation Error */

@@ -2,7 +2,7 @@
 
 Collect the papers, code, models, and datasets behind a result, each held at the exact version you used, and export a report that anyone can follow, with or without Devos. Notes and decisions go in as written.
 
-This is the first half of F2 in the [roadmap](roadmap.md). Importable bundles (a zip that another Devos vault can import, built on P0b JSON import) come next and will reuse the same report membership.
+This is the first half of F2 in the [roadmap](roadmap.md). Importable bundles (a zip that another Devos vault can import, built on P0b JSON import) reuse the same report membership; see [bundles.md](bundles.md).
 
 ## Versions Devos records
 
@@ -75,6 +75,5 @@ MCP: `describe_report(report_id)` returns the items with role, status, pinned an
 
 ## Not yet
 
-- Importable bundles (`devos bundle create/import`, zip with manifest and checksums) and JSON import (P0b).
 - Pinning from an import input such as `owner/repo@sha` or `hf:owner/name@rev`. Use `devos report add ... --revision` instead.
 - Dependency versions at the pinned commit (they are read from the default branch).

@@ -174,9 +174,14 @@ class ReportService:
         exports = self.store.all("SELECT * FROM report_exports WHERE collection_id IN "
                                  f"({','.join('?' for _ in self.store.merged_ids(report_id))}) "
                                  "ORDER BY created_at DESC LIMIT 5", tuple(self.store.merged_ids(report_id)))
+        bundles = self.store.all("SELECT * FROM bundle_exports WHERE collection_id IN "
+                                 f"({','.join('?' for _ in self.store.merged_ids(report_id))}) "
+                                 "ORDER BY created_at DESC LIMIT 5", tuple(self.store.merged_ids(report_id)))
+        for bundle in bundles:
+            bundle["raw_included"] = bool(bundle["raw_included"])
         result = {"id": report_id, "title": entity["values"].get("name", report_id),
                   "description": entity["values"].get("description") or "", "items": items,
-                  "counts": self._counts(items), "exports": exports}
+                  "counts": self._counts(items), "exports": exports, "bundles": bundles}
         if "redirected_from" in entity:
             result["redirected_from"] = entity["redirected_from"]
         return result
