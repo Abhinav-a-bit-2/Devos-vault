@@ -24,7 +24,14 @@ def run() -> None:
         assert cli("impact", entity["id"])["nodes"][0]["id"] == entity["id"]
         assert cli("show", entity["id"], "--provenance")["claims"]
         assert cli("export")["format_version"] == 1
-        assert cli("init")["schema_version"] == 2
+        # Installed schema must match the newest migration shipped in the wheel.
+        expected = subprocess.run([sys.executable, "-I", "-c", (
+            "from importlib.resources import files; from devos.storage.sqlite import SCHEMA_VERSION; "
+            "m=sorted(f.name for f in files('devos.storage').joinpath('migrations').iterdir() "
+            "if f.name.endswith('.sql')); "
+            "assert int(m[-1].split('_')[0])==SCHEMA_VERSION,(m,SCHEMA_VERSION); print(SCHEMA_VERSION)"
+        )], cwd=tmp, env=env, capture_output=True, text=True, check=True)
+        assert cli("init")["schema_version"] == int(expected.stdout)
         # Isolated Python imports only the installed package. Migrations must be in the wheel.
         probe = subprocess.run([sys.executable, "-I", "-c", (
             "import tempfile,pathlib; from devos.storage import SQLiteStore; "
