@@ -11,7 +11,7 @@ and tokens are stored.
 
 Saving reuses the normal paths, so provenance is the same as adding a URL in the app:
 
-- arXiv, GitHub, and Hugging Face URLs become a normal ingest job (or, when the item is already in
+- arXiv, GitHub, Hugging Face, and PyPI project URLs become a normal ingest job (or, when the item is already in
   the vault, are added to the project at once).
 - Any other URL becomes a ``web_page`` item with its title and URL.
 - A note or highlight becomes a ``note`` item whose text is a manual claim (actor and time), linked
@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
+from devos.adapters.pypi import pypi_name
 from devos.adapters.references import arxiv_id, hf_resource
 from devos.core import DevosError, github_slug, safe_url, uid, utcnow
 from devos.ports import Storage
@@ -46,7 +47,7 @@ MAX_NAME = 80
 TOUCH_INTERVAL = 60
 
 KIND_LABELS = {"paper": "arXiv paper", "repository": "GitHub repository", "hf_model": "Hugging Face model",
-               "hf_dataset": "Hugging Face dataset", "web_page": "Web page"}
+               "hf_dataset": "Hugging Face dataset", "package": "PyPI package", "web_page": "Web page"}
 
 
 def _hash(secret: str) -> str:
@@ -77,6 +78,11 @@ def classify(url: str) -> dict[str, Any]:
             return {"url": clean, "type": f"hf_{kind}", "input": f"https://huggingface.co/{prefix}{repo_id}",
                     "lookup": [(f"huggingface:{kind}", repo_id.lower()),
                                ("url", f"https://huggingface.co/{prefix}{repo_id}")]}
+        if host == "pypi.org":
+            name = pypi_name(clean)
+            # Only the pypi identifier finds it: a page saved as a plain web page before PyPI was a
+            # source is imported as a package, and the shared URL goes to review instead of hiding it.
+            return {"url": clean, "type": "package", "input": f"pypi:{name}", "lookup": [("pypi", name)]}
     except DevosError:
         pass  # A page on a known site that is not a fetchable record (an issue list, a Space) is a web page.
     return {"url": clean, "type": "web_page", "input": None, "lookup": [("url", clean)]}

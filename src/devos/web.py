@@ -1127,7 +1127,7 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
 
     @app.get("/api/types", operation_id="types")
     def types() -> dict[str, list[str]]:
-        return {"entities": list(ENTITY_TYPES), "manual": list(MANUAL_ADD_TYPES), "relations": list(RELATIONS), "adapters": ["github", "arxiv", "huggingface"]}
+        return {"entities": list(ENTITY_TYPES), "manual": list(MANUAL_ADD_TYPES), "relations": list(RELATIONS), "adapters": ["github", "arxiv", "huggingface", "pypi"]}
 
     @app.get("/api/entities", response_model=EntityPage, operation_id="entities")
     def entities(q: str = Query(default="", max_length=500), type: str | None = None,

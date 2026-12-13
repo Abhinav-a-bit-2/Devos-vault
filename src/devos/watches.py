@@ -52,6 +52,8 @@ def refresh_input(adapter: str, resource_key: str) -> str | None:
         kind, _, repo = key.partition("/")
         if kind in {"model", "dataset"} and repo:
             return f"hf:{'datasets/' if kind == 'dataset' else ''}{repo}"
+    if adapter == "pypi" and key:
+        return f"pypi:{key}"
     return None
 
 

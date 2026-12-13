@@ -14,6 +14,7 @@ The vault schema goes from version 7 to version 9.
 - **Experiments.** Log what you tried with only a title, then add objective, hypothesis, setup, environment (`--capture-env`), code reference, metrics, status, result, files, and conclusion: `devos exp`, `/api/experiments`, and quick log on the project home.
 - **Read-only MCP tools for projects:** `list_projects`, `get_project`, `project_timeline`, and `get_experiment`; `search`, `reading_queue`, and `list_changes` accept `project` and `scope`.
 - The demo vault has two projects with decisions and experiments.
+- **PyPI packages as a source.** Import `pypi:<name>` or a `pypi.org/project/<name>/` URL, or save a PyPI page with the extension. The package gets a `source_repository` link to the GitHub repository it declares under a source-like label in its project URLs (none when it declares no repository, or several), `depends_on` links to its runtime requirements, and `mentions` links from its description, so a wrapper such as opencv-python sits next to the project it wraps (opencv/opencv). A package recorded from a repository's `requirements.txt` becomes the imported package.
 
 ### Changed
 

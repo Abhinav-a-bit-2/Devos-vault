@@ -18,7 +18,7 @@ class Registry:
         except Exception:
             entries = []
         for entry in entries:
-            if entry.name in {"github", "arxiv", "huggingface"}:
+            if entry.name in {"github", "arxiv", "huggingface", "pypi"}:
                 continue  # Installed plugins cannot shadow or disable the built-in adapter.
             if entry.name in self._entries:
                 self.unavailable.add(entry.name)
@@ -38,6 +38,9 @@ class Registry:
             elif key == "huggingface":
                 from devos.adapters.huggingface import HuggingFaceAdapter
                 adapter = HuggingFaceAdapter()
+            elif key == "pypi":
+                from devos.adapters.pypi import PyPIAdapter
+                adapter = PyPIAdapter()
             else:
                 adapter = self._entries[key].load()()
             descriptor = adapter.descriptor
@@ -53,7 +56,7 @@ class Registry:
         # Only built-ins auto-match. External packages must be explicitly selected;
         # inspecting a URL must not import every installed plugin.
         matches = [(adapter.match(value), adapter) for adapter in
-                   (self.load("arxiv"), self.load("huggingface"), self.load("github"))]
+                   (self.load("arxiv"), self.load("huggingface"), self.load("pypi"), self.load("github"))]
         matches = [match for match in matches if match[0] > 0]
         if matches:
             return max(matches, key=lambda match: match[0])[1]

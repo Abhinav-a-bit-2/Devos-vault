@@ -60,7 +60,7 @@ https://huggingface.co/owner/model         (or hf:owner/model)
 https://huggingface.co/datasets/owner/data (or hf:datasets/owner/data)
 ```
 
-Bare `owner/name` resolves to GitHub; use `hf:` or a Hugging Face URL for a model or dataset. Inputs and evidence remain provider-specific. A link discovered in a README, abstract, or model card creates a referenced item; import that item to fetch its full source metadata. Devos does not download arXiv PDFs, model weights, or dataset files. It does not interpret an arbitrary web page as a source. Links in text are `mentions` except paper citations, which are `cites`; a Hugging Face card's `base_model` and `datasets` fields create typed derivation and usage links.
+Bare `owner/name` resolves to GitHub; use `hf:` or a Hugging Face URL for a model or dataset. Use `pypi:` or a pypi.org project URL for a Python package: it links to the GitHub repository the package declares as its source, never a guessed one. Inputs and evidence remain provider-specific. A link discovered in a README, abstract, or model card creates a referenced item; import that item to fetch its full source metadata. Devos does not download arXiv PDFs, model weights, or dataset files. It does not interpret an arbitrary web page as a source. Links in text are `mentions` except paper citations, which are `cites`; a Hugging Face card's `base_model` and `datasets` fields create typed derivation and usage links.
 
 GitHub also reads root `requirements.txt` and `package.json` when present. Direct registry package declarations create evidenced `depends_on` links with ecosystem, scope, and version specifier. Open a package, repository, tool, or model to see saved items downstream through dependency and model-lineage links. This is a bounded graph view, not a security vulnerability verdict. Manifests in subdirectories, lockfiles, and recursive dependency resolution are not yet supported.
 
@@ -143,7 +143,7 @@ A project groups the papers, code, decisions, and experiments behind one piece o
 
 ## Browser extension
 
-Save the page you're reading into a project in one click, with a note or a highlight, from Chrome or Firefox. arXiv, GitHub, and Hugging Face pages are imported with their full record; other pages are saved as web pages. The extension talks only to `devos serve` on your computer. Pair it with **Browser extension** in the web app's sidebar or `devos extension pair`. See [docs/extension.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/extension.md).
+Save the page you're reading into a project in one click, with a note or a highlight, from Chrome or Firefox. arXiv, GitHub, Hugging Face, and PyPI pages are imported with their full record; other pages are saved as web pages. The extension talks only to `devos serve` on your computer. Pair it with **Browser extension** in the web app's sidebar or `devos extension pair`. See [docs/extension.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/extension.md).
 
 ## Decision records
 

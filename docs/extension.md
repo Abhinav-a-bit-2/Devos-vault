@@ -23,7 +23,7 @@ With **One click saves** turned on in the settings, the toolbar button saves str
 
 What a save becomes in the vault:
 
-- **arXiv, GitHub, and Hugging Face pages** go through the normal import job, so the item has the same provenance as if you had added the URL in the app. If the item is already in your vault, it is just added to the project.
+- **arXiv, GitHub, Hugging Face, and PyPI project pages** go through the normal import job, so the item has the same provenance as if you had added the URL in the app. If the item is already in your vault, it is just added to the project.
 - **Any other page** becomes a new **Web page** item with its title and URL.
 - **A note or highlight** becomes a **Note** item linked to the page (`mentions`). Its text is a manual claim with an actor and a time, so it is evidence like anything else. The note joins the project too.
 - **Papers go to the reading queue** by default (a checkbox in the popup; web pages can be queued too).
