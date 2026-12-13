@@ -1,0 +1,26 @@
+{
+  "name": "devos-extension",
+  "private": true,
+  "version": "0.6.0",
+  "description": "Save the page you are reading into a Devos project. Talks only to devos serve on this computer.",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "typescript": "^5.9.0",
+    "wxt": "^0.21.5"
+  }
+}

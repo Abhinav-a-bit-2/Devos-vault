@@ -53,3 +53,29 @@ jobs:
       - run: npm run build
         working-directory: web
       - run: git diff --exit-code -- web/openapi.json web/src/api/schema.ts src/devos/web_dist
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[web]'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+        working-directory: extension
+      - run: npm run check
+        working-directory: extension
+      - run: npm run build && npm run build:firefox
+        working-directory: extension
+      - run: npm test
+        working-directory: extension
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+        working-directory: extension
+      - run: node tests/e2e.mjs
+        working-directory: extension
