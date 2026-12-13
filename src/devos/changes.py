@@ -197,7 +197,9 @@ class ChangeService:
         self.store = store
 
     def list_changes(self, *, states: tuple[str, ...] = ("unread", "seen"), significance: str | None = None,
-             entity_id: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+             entity_id: str | None = None, limit: int = 50, offset: int = 0,
+             within: tuple[str, tuple[Any, ...]] | None = None) -> dict[str, Any]:
+        """Changes, newest first. ``within`` is a project scope clause on ``c.entity_id`` (projects.scope_clause)."""
         if not states or set(states) - set(STATES):
             raise DevosError("invalid_input", "Change state must be unread, seen, or dismissed.")
         if significance is not None and significance not in SIGNIFICANCE:
@@ -216,6 +218,9 @@ class ChangeService:
             where.append(f"c.entity_id IN ({','.join('?' for _ in ids)})")
             args.extend(ids)
         clause = " AND ".join(where)
+        if within and within[0]:
+            clause += within[0]
+            args.extend(within[1])
         total = self.store.one(f"SELECT count(*) AS n FROM change_events c WHERE {clause}", tuple(args))["n"]
         rows = self.store.all(f"SELECT c.* FROM change_events c WHERE {clause} "
                               "ORDER BY c.detected_at DESC,c.rowid DESC LIMIT ? OFFSET ?", (*args, limit, offset))

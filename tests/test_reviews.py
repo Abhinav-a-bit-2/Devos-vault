@@ -156,7 +156,7 @@ class ReviewTests(ReviewFixtures):
         connection.close()
         upgraded = SQLiteStore(old_path)
         try:
-            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 9)
             row = upgraded.one("SELECT * FROM review_items WHERE id='r1'")
             self.assertIsNone(row["decision"])
             self.assertEqual(len(list(old_path.parent.glob("v2.sqlite3.v2-*.bak"))), 1)

@@ -25,8 +25,10 @@ from devos import __version__
 from devos.changes import STATES as CHANGE_STATES, ChangeService
 from devos.core import RELATIONS, DevosError, utcnow
 from devos.decisions import DecisionService
+from devos.experiments import ExperimentService
 from devos.navigator import NavigatorService
 from devos.ports import Storage
+from devos.projects import ProjectService, check_scope, scope_clause
 from devos.queue import STATES, ReadingQueue
 from devos.reports import ReportService
 from devos.reviews import ReviewService
@@ -37,6 +39,8 @@ if TYPE_CHECKING:
     from mcp.server.mcpserver import MCPServer
 
 LONG_TEXT = {"readme", "body"}
+SCOPE_RULE = {"project": "items the user added to the project", "related": "project items plus everything one link "
+              "away from them (not yet in the project)", "vault": "the whole vault, no filter"}
 SHORT_TEXT_LIMIT = 2000
 MAX_TEXT_LIMIT = 20000
 
@@ -54,6 +58,8 @@ Every tool returns {facts, conflicts, missing, as_of} plus tool-specific keys.
 Cite source_url and observed_at when you repeat a fact. Use get_evidence(claim_id) for full
 provenance. The vault is read-only here; ask the user to run devos to import or change items.
 Long text (readme, body) is paged with text_offset and text_limit.
+Projects group the user's work (list_projects, get_project, project_timeline). search, reading_queue,
+and list_changes take project and scope (project, related, or vault) to answer within one project.
 """
 
 
@@ -72,20 +78,30 @@ class AgentReader:
     # Tools
 
     def search(self, query: str, *, entity_type: str | None = None, limit: int = 10,
-               offset: int = 0) -> dict[str, Any]:
+               offset: int = 0, project: str | None = None, scope: str = "project") -> dict[str, Any]:
         _check_range("limit", limit, 1, 50)
+        check_scope(scope)
         if not query.strip():
             raise DevosError("invalid_input", "Search needs text; use get_entity when you have an ID.")
-        page = self.vault.browse(query=query, entity_type=entity_type, limit=limit, offset=offset)
+        page = self.vault.browse(query=query, entity_type=entity_type, limit=limit, offset=offset, project=project,
+                                 scope=scope if project else "vault")
         items = [{"id": row["id"], "type": row["type_key"], "name": row["name"],
                   "description": self._cap(row["description"] or "")[0], "canonical_url": row["canonical_url"],
                   "connections": row["connections"], "reference_only": row["reference_only"]}
                  for row in page["items"]]
         missing = [f"{item['id']}: known only from links in other items; never imported"
                    for item in items if item["reference_only"]]
+        extra: dict[str, Any] = {}
+        if project:
+            for item, row in zip(items, page["items"]):
+                item["in_project"] = row.get("in_project", False)
+            extra = {"project": ProjectService(self.store).resolve(project), "scope": scope,
+                     "outside_scope": page["outside"]}
+            if page["outside"]:
+                missing.append(f"{page['outside']} more matches outside scope {scope}; pass scope=vault to see them")
         return self._envelope(facts=[], conflicts=self._conflicts({item["id"] for item in items}),
                               missing=missing, items=items, total=page["total"], limit=limit, offset=offset,
-                              next_offset=offset + limit if offset + limit < page["total"] else None)
+                              next_offset=offset + limit if offset + limit < page["total"] else None, **extra)
 
     def get_entity(self, entity_id: str, *, text_offset: int = 0, text_limit: int = 4000) -> dict[str, Any]:
         _check_range("text_limit", text_limit, 1, MAX_TEXT_LIMIT)
@@ -205,12 +221,18 @@ class AgentReader:
         return self._envelope(facts=[], conflicts=[], missing=[], reviews=reviews,
                               truncated=len(rows) > limit, state=state)
 
-    def reading_queue(self, *, state: str = "active", limit: int = 20) -> dict[str, Any]:
+    def reading_queue(self, *, state: str = "active", limit: int = 20, project: str | None = None,
+                      scope: str = "project") -> dict[str, Any]:
         _check_range("limit", limit, 1, 100)
+        check_scope(scope)
         if state not in {"active", "all", *STATES}:
             raise DevosError("invalid_input", "state must be active, all, to_read, reading, or done.")
         states = ("reading", "to_read") if state == "active" else STATES if state == "all" else (state,)
-        result = ReadingQueue(self.store).list(states=states, limit=limit)
+        scoped = None
+        if project:
+            projects = ProjectService(self.store)
+            scoped = projects.scoped_ids(projects.resolve(project), scope)
+        result = ReadingQueue(self.store).list(states=states, limit=limit, entity_ids=scoped)
         facts = [{"predicate": "status", "value": {key: item["status"][key] for key in ("state", "priority", "set_at")},
                   "claim_id": item["status"]["claim_id"], "entity_id": item["id"], "origin": "manual",
                   "selected": True} for item in result["items"]]
@@ -223,13 +245,16 @@ class AgentReader:
                               truncated=result["truncated"], state=state)
 
     def list_changes(self, *, state: str = "unread", significance: str | None = None,
-                     entity_id: str | None = None, limit: int = 20) -> dict[str, Any]:
+                     entity_id: str | None = None, limit: int = 20, project: str | None = None,
+                     scope: str = "project") -> dict[str, Any]:
         _check_range("limit", limit, 1, 100)
+        check_scope(scope)
         if state not in {"active", "all", *CHANGE_STATES}:
             raise DevosError("invalid_input", "state must be unread, seen, dismissed, active, or all.")
         states = ("unread", "seen") if state == "active" else CHANGE_STATES if state == "all" else (state,)
+        _, within = self._scope(project, scope)
         result = ChangeService(self.store).list_changes(states=states, significance=significance, entity_id=entity_id,
-                                                limit=limit)
+                                                limit=limit, within=within)
         facts: list[dict[str, Any]] = []
         changes = []
         for item in result["items"]:
@@ -317,6 +342,84 @@ class AgentReader:
         return self._envelope(facts=facts, conflicts=self._conflicts({i["entity"]["id"] for i in result["items"]}),
                               missing=missing, report=report, items=items,
                               last_export=result["exports"][0] if result["exports"] else None)
+
+    def list_projects(self, *, include_archived: bool = False) -> dict[str, Any]:
+        result = ProjectService(self.store).list_projects(include_archived=include_archived)
+        projects = [{key: item[key] for key in ("id", "name", "goal", "status", "counts", "created_at",
+                                                "last_activity_at")} for item in result["items"]]
+        return self._envelope(facts=[], conflicts=[], missing=[], projects=projects,
+                              archived_count=result["archived_count"])
+
+    def get_project(self, project: str, *, scope: str = "project", limit: int = 50) -> dict[str, Any]:
+        _check_range("limit", limit, 1, 200)
+        projects = ProjectService(self.store)
+        project_id = projects.resolve(project)
+        home = projects.home(project_id, limit=10)
+        research = projects.items(project_id, scope=scope, panel="research", limit=limit)
+        reading = projects.items(project_id, scope=scope, panel="reading", limit=limit)
+
+        def item(row: dict[str, Any]) -> dict[str, Any]:
+            return {"id": row["id"], "type": row["type_key"], "name": row["name"],
+                    "canonical_url": row.get("canonical_url"), "in_project": row["in_project"],
+                    "membership": row["membership"]}
+
+        reading_items = [{**item(row), "state": row["status"]["state"], "priority": row["status"]["priority"]}
+                         for row in reading["items"]]
+        decisions = [{"id": row["id"], "title": row["title"], "status": row["status"],
+                      "chosen": row["chosen_names"], "open_flags": row["open_flags"], "membership": row["membership"]}
+                     for row in home["decisions"]]
+        experiments = [{key: row[key] for key in ("id", "title", "status", "objective", "result", "metrics",
+                                                  "updated_at")} for row in home["experiments"]]
+        facts = []
+        selected = set(self.store.entity_view_claims(project_id).values())
+        for claim in self.store.claims_with_provenance(entity_id=project_id):
+            facts.append(self._fact(claim, selected, text_offset=0, text_limit=SHORT_TEXT_LIMIT))
+        missing = []
+        if research["outside"]:
+            missing.append(f"{research['outside']} research items are outside scope {scope}; "
+                           "pass scope=related or scope=vault to see them")
+        ids = {row["id"] for row in research["items"]} | {row["id"] for row in reading["items"]}
+        return self._envelope(facts=facts, conflicts=self._conflicts(ids), missing=missing,
+                              project={key: home["project"][key] for key in ("id", "name", "goal", "status", "counts",
+                                                                             "created_at", "last_activity_at")},
+                              scope=scope, scope_rule=SCOPE_RULE, research=[item(row) for row in research["items"]],
+                              research_total=research["total"], reading=reading_items, decisions=decisions,
+                              experiments=experiments)
+
+    def project_timeline(self, project: str, *, limit: int = 30) -> dict[str, Any]:
+        _check_range("limit", limit, 1, 200)
+        result = ProjectService(self.store).timeline(project, limit=limit)
+        entries = [{"at": entry["at"], "kind": entry["kind"], "actor": entry["actor"], "entity": entry["entity"],
+                    "detail": entry["payload"]} for entry in result["items"]]
+        return self._envelope(facts=[], conflicts=[], missing=[], timeline=entries, total=result["total"],
+                              truncated=result["next"] is not None,
+                              kind_rule="source_updated entries are changes to an item's sources while it was a "
+                                        "member; every other kind is a project event recorded by the user")
+
+    def get_experiment(self, experiment_id: str) -> dict[str, Any]:
+        result = ExperimentService(self.store).show(experiment_id)
+        canonical_id = result["id"]
+        selected = set(self.store.entity_view_claims(canonical_id).values())
+        facts = [self._fact(claim, selected, text_offset=0, text_limit=SHORT_TEXT_LIMIT)
+                 for claim in self.store.claims_with_provenance(entity_id=canonical_id)]
+        uses = self.store.active_edges(canonical_id, relation="experiment_uses", direction="out", limit=60)
+        facts.extend(self._edge_facts([edge["id"] for edge in uses]))
+        missing = [f"no {field.replace('_', ' ')} recorded" for field in ("objective", "result", "conclusion")
+                   if not result[field]]
+        if result["artifacts"]:
+            missing.append("artifacts are paths or URLs on the user's machine; their contents are not in the vault")
+        experiment = {key: result[key] for key in ("id", "title", "status", "objective", "hypothesis", "setup",
+                                                   "environment", "result", "derived_result", "conclusion",
+                                                   "metrics", "artifacts", "created_at", "updated_at")}
+        return self._envelope(facts=facts, conflicts=self._conflicts({canonical_id}), missing=missing,
+                              experiment=experiment, code_ref=result["code_ref"],
+                              uses=[self._brief(use["id"]) for use in result["uses"]], projects=result["projects"])
+
+    def _scope(self, project: str | None, scope: str) -> tuple[str | None, tuple[str, tuple[Any, ...]] | None]:
+        if project is None:
+            return None, None
+        project_id = ProjectService(self.store).resolve(project)
+        return project_id, scope_clause(project_id, scope, "c.entity_id")
 
     # Envelope parts
 
@@ -442,13 +545,18 @@ def create_server(vault_path: str | Path) -> MCPServer:
                                 open_world_hint=False)
 
     @server.tool(annotations=read_only)
-    def search(query: str, entity_type: str | None = None, limit: int = 10, offset: int = 0) -> dict[str, Any]:
+    def search(query: str, entity_type: str | None = None, limit: int = 10, offset: int = 0,
+               project: str | None = None, scope: str = "project") -> dict[str, Any]:
         """Full-text search over names, descriptions, READMEs, and notes in the user's vault.
 
-        entity_type filters to one of: repository, package, tool, hf_model, hf_dataset, paper,
-        note, topic, collection. Returns items with IDs to pass to get_entity, plus open conflicts.
+        entity_type filters to one of: repository, package, tool, hf_model, hf_dataset, paper, web_page,
+        note, topic, collection, decision, experiment, project. Returns items with IDs to pass to
+        get_entity, plus open conflicts. project (ID or name) limits it to one project; scope is then
+        project (default), related (also items one link away), or vault, and outside_scope counts the
+        matches it hides.
         """
-        return _reader_call(path, lambda r: r.search(query, entity_type=entity_type, limit=limit, offset=offset))
+        return _reader_call(path, lambda r: r.search(query, entity_type=entity_type, limit=limit, offset=offset,
+                                                     project=project, scope=scope))
 
     @server.tool(annotations=read_only)
     def get_entity(entity_id: str, text_offset: int = 0, text_limit: int = 4000) -> dict[str, Any]:
@@ -472,7 +580,8 @@ def create_server(vault_path: str | Path) -> MCPServer:
 
         direction is out (entity is the subject), in, or both. relation filters to one of:
         source_repository, implements, depends_on, fine_tuned_from, derived_from, uses_dataset,
-        cites, part_of, tagged_with, mentions, similar_to.
+        cites, part_of, tagged_with, mentions, similar_to, decided_for, decided_against,
+        experiment_uses.
         """
         return _reader_call(path, lambda r: r.neighbors(entity_id, relation=relation, direction=direction,
                                                         limit=limit))
@@ -505,26 +614,30 @@ def create_server(vault_path: str | Path) -> MCPServer:
         return _reader_call(path, lambda r: r.list_reviews(state=state, limit=limit))
 
     @server.tool(annotations=read_only)
-    def reading_queue(state: str = "active", limit: int = 20) -> dict[str, Any]:
+    def reading_queue(state: str = "active", limit: int = 20, project: str | None = None,
+                      scope: str = "project") -> dict[str, Any]:
         """The user's reading queue: items they are reading, then items to read by priority
         (oldest first), with when each status was set. state is active (reading and to_read,
         the default), to_read, reading, done, or all. Use it to answer "what should I read next?".
+        project (ID or name) and scope (project, related, vault) limit it to one project.
         Changing a status is a human action in devos.
         """
-        return _reader_call(path, lambda r: r.reading_queue(state=state, limit=limit))
+        return _reader_call(path, lambda r: r.reading_queue(state=state, limit=limit, project=project, scope=scope))
 
     @server.tool(annotations=read_only)
     def list_changes(state: str = "unread", significance: str | None = None, entity_id: str | None = None,
-                     limit: int = 20) -> dict[str, Any]:
+                     limit: int = 20, project: str | None = None, scope: str = "project") -> dict[str, Any]:
         """What changed in the sources behind saved items since they were last checked: a new
         license, an edited README, a removed paper link, a new base model. Newest first. Each change
         has a summary, significance (major or minor), and the old and new claims as facts (role old
         or new) with their sources. state is unread (default), seen, dismissed, active (unread and
-        seen), or all. entity_id limits it to one item. Use it to answer "did anything I rely on
-        change?". Reading here does not mark changes seen; triage is a human action in devos.
+        seen), or all. entity_id limits it to one item; project (ID or name) and scope (project,
+        related, vault) limit it to one project. Use it to answer "did anything I rely on change?".
+        Reading here does not mark changes seen; triage is a human action in devos.
         """
         return _reader_call(path, lambda r: r.list_changes(state=state, significance=significance,
-                                                           entity_id=entity_id, limit=limit))
+                                                           entity_id=entity_id, limit=limit, project=project,
+                                                           scope=scope))
 
     @server.tool(annotations=read_only)
     def get_decision(decision_id: str) -> dict[str, Any]:
@@ -551,6 +664,42 @@ def create_server(vault_path: str | Path) -> MCPServer:
         status is pinned, newer (a newer revision was seen since pinning), missing, or unversioned (notes,
         decisions, packages). missing lists items a reader could not get at an exact version."""
         return _reader_call(path, lambda r: r.describe_report(report_id))
+
+    @server.tool(annotations=read_only)
+    def list_projects(include_archived: bool = False) -> dict[str, Any]:
+        """The user's projects ("my thesis", "the RAG prototype"): name, goal, and how many research
+        items, reading items, decisions, and experiments each holds. Pass a project's id or exact name
+        to get_project, project_timeline, or the project parameter of search, reading_queue, and
+        list_changes. Creating or changing projects is a human action in devos.
+        """
+        return _reader_call(path, lambda r: r.list_projects(include_archived=include_archived))
+
+    @server.tool(annotations=read_only)
+    def get_project(project: str, scope: str = "project", limit: int = 50) -> dict[str, Any]:
+        """One project's home: its goal, research items (papers, code, models, datasets, notes), reading
+        status, decisions with their status, and experiments with results. Each item carries its
+        membership: role (source, reference, output), the user's project note, and project tags.
+        scope is project (items the user added, default), related (also everything one link away,
+        marked in_project=false), or vault (no filter). project is an ID or exact name.
+        """
+        return _reader_call(path, lambda r: r.get_project(project, scope=scope, limit=limit))
+
+    @server.tool(annotations=read_only)
+    def project_timeline(project: str, limit: int = 30) -> dict[str, Any]:
+        """What happened in a project, newest first: items added or removed (with the reason), notes and
+        roles changed, decisions changing status, experiments logged or finished, and source updates to
+        items while they were in the project. Use it for "what did I do on this project this week?".
+        """
+        return _reader_call(path, lambda r: r.project_timeline(project, limit=limit))
+
+    @server.tool(annotations=read_only)
+    def get_experiment(experiment_id: str) -> dict[str, Any]:
+        """An experiment the user logged: objective, hypothesis, setup, environment, code reference
+        (repository and commit), metrics rows (name, value, unit), result, status (planned, running,
+        completed, failed), artifact paths, and conclusion, each field a fact with when it was recorded.
+        uses lists the datasets, models, papers, and code it used. Empty fields are listed in missing.
+        """
+        return _reader_call(path, lambda r: r.get_experiment(experiment_id))
 
     @server.resource("devos://entity/{entity_id}", mime_type="application/json",
                      description="An entity with its facts, conflicts, and missing data, as get_entity returns it.")

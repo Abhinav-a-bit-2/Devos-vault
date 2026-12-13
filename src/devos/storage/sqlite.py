@@ -14,11 +14,12 @@ from typing import Any, Iterator
 from devos.core import ENTITY_TYPES, RELATIONS, DevosError, canonical, uid, utcnow
 
 APPLICATION_ID = 0x44564F53
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 # Each step upgrades the vault from the previous version. 001 is the base schema.
 MIGRATIONS = {2: "002_provider_leases.sql", 3: "003_review_decisions.sql", 4: "004_change_inbox.sql",
               5: "005_decisions.sql", 6: "006_reports.sql",
-              7: "007_bundles.sql"}
+              7: "007_bundles.sql", 8: "008_projects.sql",
+              9: "009_capture.sql"}
 
 
 def _migration(name: str) -> str:
@@ -114,7 +115,7 @@ class SQLiteStore:
                 # Statements run one by one: executescript would commit the open transaction.
                 for statement in _statements(_migration(MIGRATIONS[step])):
                     self.db.execute(statement)
-                if step in (2, 5):
+                if step in (2, 5, 8):
                     # New relations are added and existing policies pick up new entity types.
                     self.db.executemany("INSERT INTO relation_types VALUES (?,?) ON CONFLICT(relation_key) "
                                         "DO UPDATE SET policy=excluded.policy",

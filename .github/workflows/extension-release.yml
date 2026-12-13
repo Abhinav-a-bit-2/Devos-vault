@@ -1,0 +1,33 @@
+# Builds the browser extension for Chrome and Firefox when a tag like ext-v0.6.0 is pushed, and
+# attaches the zips (plus the Firefox source zip that AMO asks for) to a draft GitHub release.
+# Store submission stays a manual step: see extension/STORE.md.
+name: extension release
+on:
+  push:
+    tags: ['ext-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+        working-directory: extension
+      - run: npm run check && npm run zip && npm run zip:firefox && npm test
+        working-directory: extension
+      - name: Check the tag matches the extension version
+        working-directory: extension
+        run: test "ext-v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: Browser extension ${{ github.ref_name }}
+          files: extension/.output/*.zip

@@ -137,6 +137,14 @@ Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos
 
 `devos trail PAPER_ID`, or the **From paper to code** panel on a paper, lists the repositories, models, and datasets linked to a paper. Each link is labelled confirmed, author linked, or mentioned from its evidence, and gaps such as "no implementation found" are listed. `devos discover PAPER_ID` finds Hugging Face models and datasets tagged with the paper's arXiv ID so you can import them. See [docs/navigator.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/navigator.md).
 
+## Projects and experiments
+
+A project groups the papers, code, decisions, and experiments behind one piece of work, without moving or copying anything. Each item gets a role and a note in the project, and every change is kept on an append-only timeline. Lists can show **Project only**, **Related** (project items plus anything linked to them), or the **Whole vault**. Log an experiment with just a title (`devos exp "Batch size 64 vs 128" --project Thesis`) and fill in the setup, metrics, and results later. In the web app, switch projects from the sidebar or the breadcrumb. See [docs/projects.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/projects.md).
+
+## Browser extension
+
+Save the page you're reading into a project in one click, with a note or a highlight, from Chrome or Firefox. arXiv, GitHub, and Hugging Face pages are imported with their full record; other pages are saved as web pages. The extension talks only to `devos serve` on your computer. Pair it with **Browser extension** in the web app's sidebar or `devos extension pair`. See [docs/extension.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/extension.md).
+
 ## Decision records
 
 `devos decide "Use VectorKit over FastIndex" --for ID --against ID` records what you chose, what you rejected, and why. Pin claims as evidence (find their IDs with `devos decisions claims ID`) or add your own, such as a benchmark you ran. When a pinned claim or a chosen or rejected item changes, the decision is flagged for review in the same step that adds the change to the inbox. `devos decisions reaffirm ID` pins the current evidence and clears the flag; `retire` keeps the record but stops flagging it. The web app has a Decisions page and a **Record why** button on every item. See [docs/decisions.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/decisions.md).
@@ -151,7 +159,7 @@ A report collects the papers, code, models, and datasets behind a result, each p
 
 ## Agent access (MCP)
 
-Install the `mcp` extra (`pip install "devos-vault[web,mcp]"`), then point an MCP client at `devos mcp`. Agents can search the vault and read facts with their source URL, snapshot date, locator, open conflicts, and known gaps. Twelve tools cover search, items and evidence, graph neighbours, downstream impact, reviews, the reading queue, the change inbox, paper trails, decisions, and reports. Access is read-only and stdio-only. See [docs/mcp.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/mcp.md) for client setup and the response shape.
+Install the `mcp` extra (`pip install "devos-vault[web,mcp]"`), then point an MCP client at `devos mcp`. Agents can search the vault and read facts with their source URL, snapshot date, locator, open conflicts, and known gaps. Sixteen tools cover search, items and evidence, graph neighbours, downstream impact, reviews, the reading queue, the change inbox, paper trails, decisions, reports, projects, and experiments. Access is read-only and stdio-only. See [docs/mcp.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/mcp.md) for client setup and the response shape.
 
 ## Develop and verify
 

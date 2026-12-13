@@ -10,6 +10,7 @@ recorded as a new step rather than reviving an old row.
 from __future__ import annotations
 
 import json
+from collections.abc import Set as AbstractSet
 from typing import Any
 
 from devos import __version__
@@ -19,7 +20,7 @@ from devos.ports import Storage
 STATUS = "status"
 STATES = ("to_read", "reading", "done")
 PRIORITIES = ("high", "normal", "low")
-QUEUEABLE = ("repository", "paper", "hf_model", "hf_dataset", "package", "tool")
+QUEUEABLE = ("repository", "paper", "hf_model", "hf_dataset", "package", "tool", "web_page")
 ACTOR = "local-user"
 
 _STATE_ORDER = {state: index for index, state in enumerate(("reading", "to_read", "done"))}
@@ -100,7 +101,8 @@ class ReadingQueue:
         return {**self.item(entity_id), "history": steps}
 
     def list(self, *, states: tuple[str, ...] = ("reading", "to_read"), entity_type: str | None = None,
-             limit: int = 50) -> dict[str, Any]:
+             limit: int = 50, entity_ids: AbstractSet[str] | None = None) -> dict[str, Any]:
+        """The queue, optionally limited to ``entity_ids`` (a project's visibility mode)."""
         if not states or any(state not in STATES for state in states):
             raise DevosError("invalid_input", "Status must be to_read, reading, or done.")
         if not 1 <= limit <= 200:
@@ -116,7 +118,7 @@ class ReadingQueue:
         latest: dict[str, dict[str, Any]] = {}
         for row in rows:
             status = self._value(row["value_json"])
-            if status is None:
+            if status is None or (entity_ids is not None and row["entity_id"] not in entity_ids):
                 continue
             # After a merge the survivor can hold two active statuses until the next change; the newest wins.
             if row["entity_id"] not in latest or status["set_at"] > latest[row["entity_id"]]["status"]["set_at"]:

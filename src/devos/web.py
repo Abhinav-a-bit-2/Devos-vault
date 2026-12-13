@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
+import re
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
@@ -12,16 +14,19 @@ from typing import Any, Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devos import __version__
 from devos.bundles import BundleService
+from devos.capture import CaptureService
 from devos.changes import ChangeService
 from devos.core import ENTITY_TYPES, MANUAL_ADD_TYPES, RELATIONS, DevosError
 from devos.decisions import DecisionService
+from devos.experiments import ExperimentService
+from devos.projects import ProjectService, scope_clause
 from devos.reports import ReportService
 from devos.jobs import JobRunner
 from devos.ports import Transport
@@ -130,6 +135,7 @@ class StarsImport(InputModel):
     offline: bool = False
     queue: QueueState | None = None
     priority: Priority | None = None
+    project: str | None = Field(default=None, max_length=200)
 
 
 class BibtexImport(InputModel):
@@ -138,6 +144,7 @@ class BibtexImport(InputModel):
     offline: bool = False
     queue: QueueState | None = None
     priority: Priority | None = None
+    project: str | None = Field(default=None, max_length=200)
 
 
 class ImportResult(BaseModel):
@@ -253,6 +260,7 @@ class IngestInput(InputModel):
     adapter: str | None = None
     offline: bool = False
     replay: bool = False
+    project: str | None = Field(default=None, max_length=200)
 
 
 class EntitySummary(BaseModel):
@@ -263,6 +271,7 @@ class EntitySummary(BaseModel):
     canonical_url: str | None = None
     reference_only: bool = False
     connections: int = 0
+    in_project: bool | None = None
 
 
 class EntityPage(BaseModel):
@@ -270,6 +279,7 @@ class EntityPage(BaseModel):
     total: int
     limit: int
     offset: int
+    outside: int = 0
 
 
 class Relation(BaseModel):
@@ -297,6 +307,7 @@ class GraphNode(BaseModel):
     type_key: str
     name: str
     canonical_url: str | None = None
+    in_project: bool | None = None
 
 
 class GraphData(BaseModel):
@@ -420,6 +431,7 @@ class Overview(BaseModel):
     changes: int = 0
     watches: int = 0
     decisions_needing_review: int = 0
+    projects: int = 0
     by_type: dict[str, int]
 
 
@@ -447,6 +459,7 @@ class DecisionInput(InputModel):
     rejected: list[str] = Field(default_factory=list, max_length=100)
     evidence: list[EvidencePin] = Field(default_factory=list, max_length=100)
     local_evidence: list[LocalEvidence] = Field(default_factory=list, max_length=100)
+    project: str | None = Field(default=None, max_length=200)
 
 
 class DecisionEdit(InputModel):
@@ -703,6 +716,336 @@ class JobDetail(BaseModel):
     events: list[dict[str, Any]] = Field(default_factory=list)
 
 
+Scope = Literal["project", "related", "vault"]
+ProjectRole = Literal["source", "reference", "output"]
+ProjectColor = Literal["blue", "green", "amber", "purple", "rose", "teal", "slate"]
+ExperimentStatus = Literal["planned", "running", "completed", "failed"]
+
+
+class ProjectCounts(BaseModel):
+    members: int
+    research: int
+    decisions: int
+    experiments: int
+    reading: int
+
+
+class ProjectSummary(BaseModel):
+    id: str
+    name: str
+    goal: str
+    status: Literal["active", "archived"]
+    color: str
+    sort_order: int
+    archived_at: str | None = None
+    created_at: str
+    updated_at: str
+    last_activity_at: str | None = None
+    counts: ProjectCounts
+
+
+class ProjectList(BaseModel):
+    items: list[ProjectSummary]
+    archived_count: int
+
+
+class ProjectInput(InputModel):
+    name: str = Field(min_length=1, max_length=200)
+    goal: str | None = Field(default=None, max_length=5000)
+    color: ProjectColor | None = None
+
+
+class ProjectEdit(InputModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    goal: str | None = Field(default=None, max_length=5000)
+    color: ProjectColor | None = None
+
+
+class ProjectArchive(InputModel):
+    archived: bool
+
+
+class Membership(BaseModel):
+    entity_id: str
+    role: ProjectRole | None = None
+    note: str = ""
+    tags: list[str] = Field(default_factory=list)
+    added_at: str
+    added_by: str
+
+
+class ProjectRef(BaseModel):
+    id: str
+    name: str
+    status: str | None = None
+    color: str | None = None
+
+
+class EntityMembership(Membership):
+    project: ProjectRef
+
+
+class MembersInput(InputModel):
+    entity_ids: list[str] = Field(min_length=1, max_length=200)
+    role: ProjectRole | None = None
+    note: str | None = Field(default=None, max_length=5000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+
+
+class MemberEdit(InputModel):
+    role: ProjectRole | None = None
+    clear_role: bool = False
+    note: str | None = Field(default=None, max_length=5000)
+    tags: list[str] | None = Field(default=None, max_length=20)
+
+
+class MemberRemove(InputModel):
+    reason: str | None = Field(default=None, max_length=5000)
+
+
+class MembersAdded(BaseModel):
+    project: ProjectSummary
+    added: list[str]
+    already: list[str]
+
+
+class MemberRemoved(BaseModel):
+    project: ProjectSummary
+    removed: str
+
+
+class ProjectItem(BaseModel):
+    id: str
+    type_key: str
+    name: str
+    description: str = ""
+    canonical_url: str | None = None
+    in_project: bool
+    membership: Membership | None = None
+    status: QueueStatus | None = None
+
+
+class ProjectItems(BaseModel):
+    items: list[ProjectItem]
+    total: int
+    outside: int
+    scope: Scope
+    panel: Literal["research", "reading"]
+    counts: dict[str, int] | None = None
+    limit: int
+    offset: int
+
+
+class TimelineEntity(BaseModel):
+    id: str
+    type_key: str | None = None
+    name: str
+
+
+class TimelineEntry(BaseModel):
+    type: Literal["event", "change"]
+    seq: int | None = None
+    kind: str
+    at: str
+    actor: str
+    entity: TimelineEntity | None = None
+    payload: dict[str, Any]
+
+
+class Timeline(BaseModel):
+    items: list[TimelineEntry]
+    total: int
+    next: int | None = None
+
+
+class MetricRow(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    value: float | int | str
+    unit: str = Field(default="", max_length=40)
+
+
+class ExperimentSummary(BaseModel):
+    id: str
+    title: str
+    status: ExperimentStatus
+    objective: str
+    result: str
+    metrics: list[MetricRow]
+    created_at: str
+    updated_at: str
+
+
+class CodeRefInput(InputModel):
+    repository_id: str | None = Field(default=None, max_length=100)
+    commit: str | None = Field(default=None, max_length=64)
+
+
+class ExperimentInput(InputModel):
+    title: str = Field(min_length=1, max_length=300)
+    project: str | None = Field(default=None, max_length=200)
+    objective: str | None = Field(default=None, max_length=20000)
+    hypothesis: str | None = Field(default=None, max_length=20000)
+    setup: str | None = Field(default=None, max_length=20000)
+    environment: str | None = Field(default=None, max_length=20000)
+    result: str | None = Field(default=None, max_length=20000)
+    conclusion: str | None = Field(default=None, max_length=20000)
+    status: ExperimentStatus | None = None
+    metrics: list[MetricRow] | None = Field(default=None, max_length=50)
+    artifacts: list[str] | None = Field(default=None, max_length=50)
+    code_ref: CodeRefInput | None = None
+    uses: list[str] = Field(default_factory=list, max_length=50)
+
+
+class ExperimentEdit(InputModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    objective: str | None = Field(default=None, max_length=20000)
+    hypothesis: str | None = Field(default=None, max_length=20000)
+    setup: str | None = Field(default=None, max_length=20000)
+    environment: str | None = Field(default=None, max_length=20000)
+    result: str | None = Field(default=None, max_length=20000)
+    conclusion: str | None = Field(default=None, max_length=20000)
+    status: ExperimentStatus | None = None
+    metrics: list[MetricRow] | None = Field(default=None, max_length=50)
+    artifacts: list[str] | None = Field(default=None, max_length=50)
+    code_ref: CodeRefInput | None = None
+    uses: list[str] = Field(default_factory=list, max_length=50)
+
+
+class Brief(BaseModel):
+    id: str
+    type_key: str
+    name: str
+    canonical_url: str | None = None
+
+
+class CodeRef(BaseModel):
+    repository: Brief | None = None
+    commit: str | None = None
+
+
+class ExperimentDetail(ExperimentSummary):
+    hypothesis: str
+    setup: str
+    environment: str
+    conclusion: str
+    derived_result: bool
+    artifacts: list[str]
+    code_ref: CodeRef | None = None
+    uses: list[Brief]
+    projects: list[ProjectRef]
+
+
+class ExperimentList(BaseModel):
+    items: list[ExperimentSummary]
+    total: int
+    counts: dict[str, int]
+
+
+class ProjectDecision(DecisionSummary):
+    membership: Membership
+
+
+class ProjectHome(BaseModel):
+    project: ProjectSummary
+    decisions: list[ProjectDecision]
+    experiments: list[ExperimentSummary]
+    timeline: Timeline
+
+
+# Browser extension capture (0.6). Every model here is all the extension can see.
+
+class PairInput(InputModel):
+    code: str = Field(min_length=1, max_length=20)
+    name: str = Field(default="Browser extension", max_length=80)
+
+
+class PairResult(BaseModel):
+    token: str
+    id: str
+    name: str
+
+
+class CaptureStatus(BaseModel):
+    ok: bool
+    version: str
+    extension: str
+
+
+class CaptureProject(BaseModel):
+    id: str
+    name: str
+    color: str
+
+
+class CheckInput(InputModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class CheckResult(BaseModel):
+    url: str
+    type: str
+    kind: str
+    saved: bool
+    entity_id: str | None = None
+    name: str | None = None
+    projects: list[CaptureProject]
+    pending: bool
+
+
+class SaveInput(InputModel):
+    url: str = Field(min_length=1, max_length=2048)
+    title: str = Field(default="", max_length=2000)
+    project: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=20000)
+    highlight: str = Field(default="", max_length=20000)
+    queue: bool | None = None
+
+
+class SaveProject(BaseModel):
+    id: str
+    name: str
+
+
+class SaveResult(BaseModel):
+    outcome: Literal["added", "existing", "importing"]
+    entity_id: str | None = None
+    job_id: str | None = None
+    added_to_project: bool
+    queued: bool
+    url: str
+    type: str
+    kind: str
+    note_ids: list[str]
+    project: SaveProject
+
+
+class PairingCode(BaseModel):
+    code: str
+    expires_in: int
+
+
+class ExtensionToken(BaseModel):
+    id: str
+    name: str
+    created_at: str
+    last_used_at: str | None = None
+    revoked_at: str | None = None
+
+
+class EmptyInput(InputModel):
+    pass
+
+
+EXTENSION_ORIGIN = re.compile(r"chrome-extension://[a-p]{32}|moz-extension://[0-9a-f-]{36}")
+
+
+def _extension_origins() -> frozenset[str] | None:
+    """DEVOS_EXTENSION_ORIGINS pins the extension origins Devos accepts (comma-separated). Unset, any
+    Chrome or Firefox extension origin may call the capture routes, and the paired token is the check."""
+    raw = os.environ.get("DEVOS_EXTENSION_ORIGINS", "").strip()
+    return frozenset(o.strip().rstrip("/") for o in raw.split(",") if o.strip()) if raw else None
+
+
 def create_app(vault_path: str | Path, *, transport: Transport | None = None, run_worker: bool = True) -> FastAPI:
     path = Path(vault_path).expanduser().resolve()
     runner = JobRunner(path, transport=transport)
@@ -721,21 +1064,45 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
                   docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
 
+    pinned_origins = _extension_origins()
+
+    def extension_origin(origin: str | None) -> bool:
+        if not origin or not EXTENSION_ORIGIN.fullmatch(origin):
+            return False
+        return pinned_origins is None or origin in pinned_origins
+
     @app.middleware("http")
     async def local_boundary(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.headers.get("sec-fetch-site") == "cross-site" or (origin and urlsplit(origin).netloc != request.headers.get("host")):
+        # The extension's narrow door: only /api/capture/* accepts an extension origin, and every
+        # capture route except pairing also needs a paired token. Every other route stays same-origin.
+        capture = request.url.path.startswith("/api/capture/")
+        from_extension = capture and extension_origin(origin)
+        if from_extension:
+            if request.method == "OPTIONS":
+                return Response(status_code=204, headers={
+                    "Access-Control-Allow-Origin": origin or "", "Access-Control-Allow-Methods": "GET, POST",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "600",
+                    "Vary": "Origin"})
+        elif capture and origin is None:
+            pass  # Not a browser page: a page's cross-origin fetch always carries Origin. The token still applies.
+        elif request.headers.get("sec-fetch-site") == "cross-site" or (origin and urlsplit(origin).netloc != request.headers.get("host")):
             return JSONResponse({"error": {"code": "origin_denied", "message": "Use the local Devos browser tab."}}, status_code=403)
         if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
-            if request.headers.get("x-devos-request") != "1" or not request.headers.get("content-type", "").startswith("application/json"):
+            json_body = request.headers.get("content-type", "").startswith("application/json")
+            if not json_body or (not capture and request.headers.get("x-devos-request") != "1"):
                 return JSONResponse({"error": {"code": "invalid_request", "message": "JSON and X-Devos-Request headers are required."}}, status_code=403)
+            limit = 100_000 if capture else 1_000_000
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
-                if len(body) > 1_000_000:
-                    return JSONResponse({"error": {"code": "too_large", "message": "Request exceeds 1 MB."}}, status_code=413)
+                if len(body) > limit:
+                    return JSONResponse({"error": {"code": "too_large", "message": f"Request exceeds {limit // 1000} KB."}}, status_code=413)
             request._body = bytes(body)
         response = await call_next(request)
+        if from_extension:
+            response.headers["Access-Control-Allow-Origin"] = origin or ""
+            response.headers["Vary"] = "Origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
@@ -744,7 +1111,8 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
 
     @app.exception_handler(DevosError)
     async def domain_error(request: Request, exc: DevosError):
-        return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=404 if exc.code == "not_found" else 400)
+        status = {"not_found": 404, "unauthorized": 401, "pairing_failed": 403}.get(exc.code, 400)
+        return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=status)
 
     def with_vault(operation: Callable[[VaultService], Any]) -> Any:
         store = SQLiteStore(path)
@@ -763,8 +1131,10 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
 
     @app.get("/api/entities", response_model=EntityPage, operation_id="entities")
     def entities(q: str = Query(default="", max_length=500), type: str | None = None,
-                 limit: int = Query(default=30, ge=1, le=100), offset: int = Query(default=0, ge=0)):
-        return with_vault(lambda service: service.browse(query=q, entity_type=type, limit=limit, offset=offset))
+                 limit: int = Query(default=30, ge=1, le=100), offset: int = Query(default=0, ge=0),
+                 project: str | None = None, scope: Scope = "vault"):
+        return with_vault(lambda service: service.browse(query=q, entity_type=type, limit=limit, offset=offset,
+                                                         project=project, scope=scope))
 
     @app.get("/api/entities/{entity_id}", response_model=EntityDetail, operation_id="entity")
     def entity(entity_id: str, provenance: bool = True):
@@ -783,8 +1153,9 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
         return with_vault(lambda service: service.link(body.subject, body.relation, body.object, body.qualifiers))
 
     @app.get("/api/graph", response_model=GraphData, operation_id="graph")
-    def graph(root: str | None = None, limit: int = Query(default=80, ge=1, le=200)):
-        return with_vault(lambda service: service.graph(root=root, limit=limit))
+    def graph(root: str | None = None, limit: int = Query(default=80, ge=1, le=200), project: str | None = None,
+              scope: Scope = "related"):
+        return with_vault(lambda service: service.graph(root=root, limit=limit, project=project, scope=scope))
 
     @app.get("/api/impact/{entity_id}", response_model=ImpactData, operation_id="impact")
     def impact(entity_id: str, depth: int = Query(default=3, ge=1, le=6),
@@ -872,9 +1243,15 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
 
     @app.get("/api/queue", operation_id="queue", response_model=QueuePage)
     def queue(state: list[QueueState] = Query(default=["reading", "to_read"]), type: str | None = None,
-              limit: int = Query(default=50, ge=1, le=200)):
-        return with_vault(lambda service: ReadingQueue(service.store).list(
-            states=tuple(dict.fromkeys(state)), entity_type=type, limit=limit))
+              limit: int = Query(default=50, ge=1, le=200), project: str | None = None, scope: Scope = "project"):
+        def listed(service: VaultService) -> dict[str, Any]:
+            scoped = None
+            if project:
+                found = ProjectService(service.store)
+                scoped = found.scoped_ids(found.resolve(project), scope)
+            return ReadingQueue(service.store).list(states=tuple(dict.fromkeys(state)), entity_type=type, limit=limit,
+                                                    entity_ids=scoped)
+        return with_vault(listed)
 
     @app.put("/api/queue/{entity_id}", operation_id="set_queue_status", response_model=QueueItem)
     def set_queue_status(entity_id: str, body: QueueInput):
@@ -887,9 +1264,16 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
     @app.get("/api/changes", operation_id="changes", response_model=ChangePage)
     def changes(state: list[ChangeState] = Query(default=["unread", "seen"]),
                 significance: Literal["major", "minor"] | None = None, entity: str | None = None,
-                limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0)):
-        return with_vault(lambda service: ChangeService(service.store).list_changes(
-            states=tuple(dict.fromkeys(state)), significance=significance, entity_id=entity, limit=limit, offset=offset))
+                limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0),
+                project: str | None = None, scope: Scope = "project"):
+        def listed(service: VaultService) -> dict[str, Any]:
+            within = None
+            if project:
+                within = scope_clause(ProjectService(service.store).resolve(project), scope, "c.entity_id")
+            return ChangeService(service.store).list_changes(
+                states=tuple(dict.fromkeys(state)), significance=significance, entity_id=entity, limit=limit,
+                offset=offset, within=within)
+        return with_vault(listed)
 
     @app.get("/api/changes/{change_id}", operation_id="change", response_model=ChangeDetail)
     def change(change_id: str, mark_seen: bool = False):
@@ -935,7 +1319,7 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
         return decisions(lambda service: service.create(
             body.title, context=body.context, outcome=body.outcome, chosen=body.chosen, rejected=body.rejected,
             evidence=[item.model_dump() for item in body.evidence],
-            local_evidence=[item.model_dump() for item in body.local_evidence]))
+            local_evidence=[item.model_dump() for item in body.local_evidence], project=body.project))
 
     @app.get("/api/decisions/{decision_id}", operation_id="decision", response_model=DecisionDetail)
     def decision(decision_id: str):
@@ -1052,13 +1436,149 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
               status_code=202)
     def import_github_stars(body: StarsImport):
         return run_import(lambda importer: importer.github_stars(
-            body.user, limit=body.limit, offline=body.offline, queue=body.queue, priority=body.priority))
+            body.user, limit=body.limit, offline=body.offline, queue=body.queue, priority=body.priority,
+            project=body.project))
 
     @app.post("/api/imports/bibtex", operation_id="import_bibtex", response_model=ImportResult, status_code=202)
     def import_bibtex(body: BibtexImport):
         return run_import(lambda importer: importer.bibtex(
             body.text, offline=body.offline, add_unmatched=body.add_unmatched, queue=body.queue,
-            priority=body.priority))
+            priority=body.priority, project=body.project))
+
+    def projects(operation: Callable[[ProjectService], Any]) -> Any:
+        return with_vault(lambda service: operation(ProjectService(service.store)))
+
+    @app.get("/api/projects", operation_id="projects", response_model=ProjectList)
+    def list_projects(include_archived: bool = False):
+        return projects(lambda service: service.list_projects(include_archived=include_archived))
+
+    @app.post("/api/projects", operation_id="create_project", response_model=ProjectSummary, status_code=201)
+    def create_project(body: ProjectInput):
+        return projects(lambda service: service.create(body.name, goal=body.goal, color=body.color))
+
+    @app.get("/api/projects/{project_id}", operation_id="project", response_model=ProjectHome)
+    def project_home(project_id: str):
+        return projects(lambda service: service.home(project_id))
+
+    @app.patch("/api/projects/{project_id}", operation_id="edit_project", response_model=ProjectSummary)
+    def edit_project(project_id: str, body: ProjectEdit):
+        return projects(lambda service: service.edit(project_id, name=body.name, goal=body.goal, color=body.color))
+
+    @app.post("/api/projects/{project_id}/archive", operation_id="archive_project", response_model=ProjectSummary)
+    def archive_project(project_id: str, body: ProjectArchive):
+        return projects(lambda service: service.archive(project_id, archived=body.archived))
+
+    @app.get("/api/projects/{project_id}/items", operation_id="project_items", response_model=ProjectItems)
+    def project_items(project_id: str, scope: Scope = "project", panel: Literal["research", "reading"] = "research",
+                      q: str = Query(default="", max_length=500), type: str | None = None,
+                      limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+        return projects(lambda service: service.items(project_id, scope=scope, panel=panel, query=q,
+                                                      entity_type=type, limit=limit, offset=offset))
+
+    @app.put("/api/projects/{project_id}/members", operation_id="add_project_members", response_model=MembersAdded)
+    def add_project_members(project_id: str, body: MembersInput):
+        return projects(lambda service: service.add(project_id, body.entity_ids, role=body.role, note=body.note,
+                                                    tags=body.tags))
+
+    @app.patch("/api/projects/{project_id}/members/{entity_id}", operation_id="edit_project_member",
+               response_model=EntityMembership)
+    def edit_project_member(project_id: str, entity_id: str, body: MemberEdit):
+        return projects(lambda service: service.update_member(project_id, entity_id, role=body.role, note=body.note,
+                                                              tags=body.tags, clear_role=body.clear_role))
+
+    @app.delete("/api/projects/{project_id}/members/{entity_id}", operation_id="remove_project_member",
+                response_model=MemberRemoved)
+    def remove_project_member(project_id: str, entity_id: str, body: MemberRemove):
+        return projects(lambda service: service.remove(project_id, entity_id, reason=body.reason))
+
+    @app.get("/api/projects/{project_id}/timeline", operation_id="project_timeline", response_model=Timeline)
+    def project_timeline(project_id: str, limit: int = Query(default=50, ge=1, le=200),
+                         before: int | None = Query(default=None, ge=0)):
+        return projects(lambda service: service.timeline(project_id, limit=limit, before=before))
+
+    @app.get("/api/entities/{entity_id}/projects", operation_id="entity_projects",
+             response_model=list[EntityMembership])
+    def entity_projects(entity_id: str):
+        return projects(lambda service: service.memberships(entity_id))
+
+    def experiments(operation: Callable[[ExperimentService], Any]) -> Any:
+        return with_vault(lambda service: operation(ExperimentService(service.store)))
+
+    def experiment_fields(body: ExperimentInput | ExperimentEdit) -> dict[str, Any]:
+        fields = body.model_dump(exclude_unset=True, exclude={"title", "project", "uses", "status"})
+        if "status" in body.model_fields_set:
+            fields["run_status"] = body.status
+        if "code_ref" in fields:
+            fields["code_ref"] = {k: v for k, v in (fields["code_ref"] or {}).items() if v} or {}
+        return fields
+
+    @app.get("/api/experiments", operation_id="experiments", response_model=ExperimentList)
+    def list_experiments(project: str | None = None, status: ExperimentStatus | None = None,
+                         limit: int = Query(default=50, ge=1, le=200)):
+        return experiments(lambda service: service.list_experiments(project=project, status=status, limit=limit))
+
+    @app.post("/api/experiments", operation_id="create_experiment", response_model=ExperimentDetail, status_code=201)
+    def create_experiment(body: ExperimentInput):
+        return experiments(lambda service: service.create(body.title, project=body.project, uses=body.uses,
+                                                          **experiment_fields(body)))
+
+    @app.get("/api/experiments/{experiment_id}", operation_id="experiment", response_model=ExperimentDetail)
+    def experiment(experiment_id: str):
+        return experiments(lambda service: service.show(experiment_id))
+
+    @app.patch("/api/experiments/{experiment_id}", operation_id="edit_experiment", response_model=ExperimentDetail)
+    def edit_experiment(experiment_id: str, body: ExperimentEdit):
+        return experiments(lambda service: service.update(experiment_id, title=body.title, uses=body.uses,
+                                                          **experiment_fields(body)))
+
+    # Browser extension: the capture routes (token) and the web app's pairing controls (same origin).
+
+    def capture(operation: Callable[[CaptureService], Any], request: Request | None = None) -> Any:
+        def run(service: VaultService) -> Any:
+            captures = CaptureService(service.store)
+            if request is not None:
+                header = request.headers.get("authorization", "")
+                captures.authenticate(header[7:].strip() if header.lower().startswith("bearer ") else None)
+            return operation(captures)
+        return with_vault(run)
+
+    @app.post("/api/capture/pair", operation_id="capture_pair", response_model=PairResult)
+    def capture_pair(body: PairInput):
+        return capture(lambda service: service.pair(body.code, body.name))
+
+    @app.get("/api/capture/status", operation_id="capture_status", response_model=CaptureStatus)
+    def capture_status(request: Request):
+        return capture(lambda service: {"ok": True, "version": __version__, "extension": "1"}, request)
+
+    @app.get("/api/capture/projects", operation_id="capture_projects", response_model=list[CaptureProject])
+    def capture_projects(request: Request):
+        return capture(lambda service: service.projects(), request)
+
+    @app.post("/api/capture/check", operation_id="capture_check", response_model=CheckResult)
+    def capture_check(body: CheckInput, request: Request):
+        return capture(lambda service: service.check(body.url), request)
+
+    @app.post("/api/capture/save", operation_id="capture_save", response_model=SaveResult, status_code=201)
+    def capture_save(body: SaveInput, request: Request):
+        result = capture(lambda service: service.save(body.url, title=body.title, project=body.project,
+                                                      note=body.note, highlight=body.highlight,
+                                                      queue=body.queue), request)
+        if result["job_id"]:
+            runner.wake()
+        return result
+
+    @app.post("/api/extension/pairing-code", operation_id="extension_pairing_code", response_model=PairingCode)
+    def extension_pairing_code(body: EmptyInput):
+        return capture(lambda service: service.create_pairing_code())
+
+    @app.get("/api/extension/tokens", operation_id="extension_tokens", response_model=list[ExtensionToken])
+    def extension_tokens():
+        return capture(lambda service: service.tokens())
+
+    @app.post("/api/extension/tokens/{token_id}/revoke", operation_id="revoke_extension_token",
+              response_model=ExtensionToken)
+    def revoke_extension_token(token_id: str, body: EmptyInput):
+        return capture(lambda service: service.revoke(token_id))
 
     static = Path(str(files("devos").joinpath("web_dist")))
     if (static / "assets").is_dir():

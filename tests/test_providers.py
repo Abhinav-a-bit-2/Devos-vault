@@ -151,7 +151,7 @@ class ProviderTests(VaultCase):
         upgraded = SQLiteStore(old_path)
         try:
             self.assertIsNotNone(upgraded.one("SELECT id FROM entities WHERE id='old-note'"))
-            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 9)
             self.assertIsNotNone(upgraded.one("SELECT relation_key FROM relation_types WHERE relation_key='uses_dataset'"))
             backups = list(old_path.parent.glob("old.sqlite3.v1-*.bak"))
             self.assertEqual(len(backups), 1)

@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from devos.core import DevosError, github_slug, safe_url, uid, utcnow
 from devos.ports import Storage, Transport
+from devos.projects import ProjectService, add_member
 from devos.queue import ReadingQueue, check_intent
 from devos.adapters.references import arxiv_id, hf_resource
 from devos.runtime import HTTPTransport, SnapshotFetcher
@@ -46,7 +47,8 @@ class ImportService:
     # GitHub stars
 
     def github_stars(self, user: str, *, limit: int = 100, offline: bool = False,
-                     queue: str | None = None, priority: str | None = None) -> dict[str, Any]:
+                     queue: str | None = None, priority: str | None = None,
+                     project: str | None = None) -> dict[str, Any]:
         """List a user's public starred repositories and enqueue them as one job."""
         user = user.strip().removeprefix("@")
         if not GITHUB_USER.fullmatch(user):
@@ -98,7 +100,7 @@ class ImportService:
         job_id = None
         if slugs:
             job_id = IngestService(self.store, transport=self.transport).enqueue(
-                slugs, offline=offline, adapter="github", queue=queue_config)
+                slugs, offline=offline, adapter="github", queue=queue_config, project=project)
         return {"source": "github_stars", "user": user, "job_id": job_id, "inputs": slugs,
                 "found": len(slugs), "truncated": truncated, "skipped": skipped, "added": [],
                 "existing": [], "listing_freshness": sorted(freshness)}
@@ -106,11 +108,13 @@ class ImportService:
     # BibTeX
 
     def bibtex(self, text: str, *, offline: bool = False, add_unmatched: bool = True,
-               queue: str | None = None, priority: str | None = None) -> dict[str, Any]:
+               queue: str | None = None, priority: str | None = None,
+               project: str | None = None) -> dict[str, Any]:
         """Map BibTeX entries to adapter inputs, enqueue them, and add the rest as manual papers."""
         if len(text.encode("utf-8", "surrogatepass")) > MAX_BIBTEX_BYTES:
             raise DevosError("invalid_input", "BibTeX input must be at most 5 MB.")
         queue_config = _queue_config(queue, priority)
+        project_id = ProjectService(self.store).resolve(project) if project else None
         try:
             import bibtexparser
         except ImportError:
@@ -140,17 +144,18 @@ class ImportService:
             if not add_unmatched:
                 skipped.append({"input": fields["key"], "reason": "no arXiv ID or supported URL"})
                 continue
-            outcome = self._manual_paper(fields, queue_config)
+            outcome = self._manual_paper(fields, queue_config, project_id)
             (added if outcome["outcome"] == "added" else existing).append(outcome)
         job_id = None
         if inputs:
             job_id = IngestService(self.store, transport=self.transport).enqueue(
-                inputs, offline=offline, queue=queue_config)
+                inputs, offline=offline, queue=queue_config, project=project_id)
         return {"source": "bibtex", "job_id": job_id, "inputs": inputs, "found": len(entries),
                 "truncated": False, "skipped": skipped, "added": added, "existing": existing,
                 "listing_freshness": []}
 
-    def _manual_paper(self, fields: dict[str, str], queue: dict[str, Any] | None) -> dict[str, str]:
+    def _manual_paper(self, fields: dict[str, str], queue: dict[str, Any] | None,
+                      project_id: str | None = None) -> dict[str, str]:
         doi = _doi(fields)
         url = f"https://doi.org/{doi}" if doi else fields.get("url")
         try:
@@ -183,6 +188,8 @@ class ImportService:
                 outcome = "added"
             if queue:
                 ReadingQueue(self.store).ensure(entity_id, queue["state"], queue["priority"])
+            if project_id:
+                add_member(self.store, project_id, entity_id)
         return {"input": fields["key"], "entity_id": entity_id, "name": fields["title"], "outcome": outcome}
 
 

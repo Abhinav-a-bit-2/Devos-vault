@@ -18,7 +18,8 @@ READABLE_VERSIONS = (1, 2)
 # Evidence and user tables, in foreign-key order. Jobs and attempts are handled separately.
 TABLES = ("entity_types", "relation_types", "entities", "identifiers", "edges", "claims", "claim_observations",
           "sources", "snapshots", "review_items", "merge_events", "scope_heads", "watches", "change_events",
-          "decision_evidence", "decision_state", "decision_flags", "report_exports", "bundle_exports", "bundle_imports")
+          "decision_evidence", "decision_state", "decision_flags", "report_exports", "bundle_exports", "bundle_imports",
+          "project_state", "project_members", "project_events")
 REQUIRED = ("entities", "identifiers", "edges", "claims", "claim_observations", "sources", "snapshots", "extractions")
 EXTRACTION_COLUMNS = ("id", "producer_key", "producer_version", "config_fingerprint", "started_at", "ended_at",
                       "state", "coverage_json")
@@ -169,7 +170,8 @@ def restore_vault(store: Storage, document: Any, *, origin: str = "") -> dict[st
             _synthetic_job(store, writer, data["extractions"], document, origin)
         for table in ("edges", "claims", "claim_observations", "scope_heads", "review_items", "merge_events",
                       "watches", "change_events", "decision_evidence", "decision_state", "decision_flags",
-                      "report_exports", "bundle_exports", "bundle_imports"):
+                      "report_exports", "bundle_exports", "bundle_imports", "project_state", "project_members",
+                      "project_events"):
             for row in data.get(table, []):
                 writer.insert(table, row)
             counts[table] = len(data.get(table, []))
