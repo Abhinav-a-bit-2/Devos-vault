@@ -1,5 +1,4 @@
 import base64
-import json
 
 from devos.adapters import Registry
 from devos.adapters.pypi import declared_repository, pypi_name
