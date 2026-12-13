@@ -193,13 +193,15 @@ class MergeAndExportTests(DecisionCase):
     def test_schema_4_vault_upgrades(self):
         self.store.close()
         with closing(sqlite3.connect(self.path)) as db:
-            db.executescript("DROP TABLE project_events; DROP TABLE project_members; DROP TABLE project_state;"
+            db.executescript("DROP TABLE extension_tokens; DROP TABLE pairing_codes; "
+                             "DELETE FROM entity_types WHERE type_key='web_page';"
+                             "DROP TABLE project_events; DROP TABLE project_members; DROP TABLE project_state;"
                              "DELETE FROM entity_types WHERE type_key IN ('project','experiment');"
                              "DROP TABLE bundle_imports; DROP TABLE bundle_exports; DROP TABLE report_exports; DROP TABLE decision_flags; DROP TABLE decision_state; DROP TABLE decision_evidence;"
                              "DELETE FROM relation_types WHERE relation_key LIKE 'decided%';"
                              "DELETE FROM entity_types WHERE type_key='decision'; PRAGMA user_version=4;")
         self.store = SQLiteStore(self.path)
-        self.assertEqual(self.store.one("PRAGMA user_version")["user_version"], 8)
+        self.assertEqual(self.store.one("PRAGMA user_version")["user_version"], 9)
         self.assertIsNotNone(self.store.one("SELECT 1 FROM relation_types WHERE relation_key='decided_for'"))
         policy = json.loads(self.store.one("SELECT policy FROM relation_types WHERE relation_key='mentions'")["policy"])
         self.assertIn("decision", policy[0])

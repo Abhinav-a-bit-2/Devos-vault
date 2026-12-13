@@ -20,7 +20,7 @@ from devos.ports import Storage
 STATUS = "status"
 STATES = ("to_read", "reading", "done")
 PRIORITIES = ("high", "normal", "low")
-QUEUEABLE = ("repository", "paper", "hf_model", "hf_dataset", "package", "tool")
+QUEUEABLE = ("repository", "paper", "hf_model", "hf_dataset", "package", "tool", "web_page")
 ACTOR = "local-user"
 
 _STATE_ORDER = {state: index for index, state in enumerate(("reading", "to_read", "done"))}

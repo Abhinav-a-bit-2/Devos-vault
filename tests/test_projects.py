@@ -286,7 +286,9 @@ class MergeAndTransferTests(ProjectCase):
     def test_schema_7_vault_upgrades(self):
         self.store.close()
         with sqlite3.connect(self.path) as db:
-            db.executescript("DROP TABLE project_events; DROP TABLE project_members; DROP TABLE project_state;"
+            db.executescript("DROP TABLE extension_tokens; DROP TABLE pairing_codes; "
+                             "DELETE FROM entity_types WHERE type_key='web_page';"
+                             "DROP TABLE project_events; DROP TABLE project_members; DROP TABLE project_state;"
                              "DELETE FROM claims WHERE entity_id IN (SELECT id FROM entities WHERE type_key='project');"
                              "DELETE FROM entity_views WHERE entity_id IN (SELECT id FROM entities WHERE type_key='project');"
                              "DELETE FROM entity_search WHERE entity_id IN (SELECT id FROM entities WHERE type_key='project');"
@@ -296,7 +298,7 @@ class MergeAndTransferTests(ProjectCase):
         db.close()
         self.store = SQLiteStore(self.path)
         self.projects = ProjectService(self.store)
-        self.assertEqual(self.store.one("PRAGMA user_version")["user_version"], 8)
+        self.assertEqual(self.store.one("PRAGMA user_version")["user_version"], 9)
         self.assertTrue(list(self.path.parent.glob("vault.sqlite3.v7-*.bak")))
         self.projects.create("After upgrade")
         self.assertTrue(self.store.one("SELECT 1 FROM relation_types WHERE relation_key='experiment_uses'"))

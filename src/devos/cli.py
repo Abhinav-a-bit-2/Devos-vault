@@ -331,6 +331,12 @@ def parser() -> argparse.ArgumentParser:
     exp.add_argument("--uses", action="append", default=[], metavar="ID",
                      help="A dataset, model, paper, or repository it used (repeat)")
     exp.add_argument("--limit", type=int, default=50)
+    extension = commands.add_parser("extension", help="Pair the browser extension and manage its access")
+    extension_commands = extension.add_subparsers(dest="extension_command", required=True)
+    extension_commands.add_parser("pair", help="Show a one-time code to type into the extension (valid 10 minutes)")
+    extension_commands.add_parser("tokens", help="List paired extensions")
+    extension_revoke = extension_commands.add_parser("revoke", help="Stop a paired extension from saving")
+    extension_revoke.add_argument("id", help="Token ID from devos extension tokens")
     backup = commands.add_parser("backup", help="Create a consistent SQLite backup")
     backup.add_argument("destination", type=Path)
     return root
@@ -342,7 +348,7 @@ EXPERIMENT_TEXT = {"planned": "Planned", "running": "Running", "completed": "Com
 DECISION_TEXT = {"active": "Active", "needs_review": "Needs review", "retired": "Archived"}
 TYPE_TEXT = {"repository": "code", "paper": "paper", "hf_model": "model", "hf_dataset": "dataset", "note": "note",
              "package": "package", "tool": "tool", "decision": "decision", "experiment": "experiment",
-             "collection": "report", "topic": "topic", "project": "project"}
+             "collection": "report", "topic": "topic", "project": "project", "web_page": "web page"}
 
 
 def _projects_text(result: dict[str, Any]) -> str:
@@ -1302,6 +1308,31 @@ def main(argv: list[str] | None = None) -> int:
                 result = projects.timeline(args.project, limit=args.limit)
                 if not args.json:
                     print(_timeline_text(result))
+                    return 0
+        elif args.command == "extension":
+            from devos.capture import CaptureService
+            captures = CaptureService(store)
+            if args.extension_command == "pair":
+                result = captures.create_pairing_code()
+                if not args.json:
+                    print(f"Pairing code: {result['code']}\n"
+                          "Type it into the Devos extension's options page within 10 minutes. It works once.\n"
+                          "Keep devos serve running so the extension can reach this vault.")
+                    return 0
+            elif args.extension_command == "tokens":
+                result = captures.tokens()
+                if not args.json:
+                    if not result:
+                        print("No paired extensions. Pair one with: devos extension pair")
+                    for row in result:
+                        state = f"revoked {row['revoked_at'][:10]}" if row["revoked_at"] else (
+                            f"last used {row['last_used_at'][:10]}" if row["last_used_at"] else "never used")
+                        print(f"{row['id']}  {row['name']}  paired {row['created_at'][:10]}, {state}")
+                    return 0
+            else:
+                result = captures.revoke(args.id)
+                if not args.json:
+                    print(f"Revoked “{result['name']}”. It can no longer save to this vault.")
                     return 0
         elif args.command == "exp":
             result = _experiment_command(args, store)

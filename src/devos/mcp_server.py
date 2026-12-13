@@ -549,7 +549,7 @@ def create_server(vault_path: str | Path) -> MCPServer:
                project: str | None = None, scope: str = "project") -> dict[str, Any]:
         """Full-text search over names, descriptions, READMEs, and notes in the user's vault.
 
-        entity_type filters to one of: repository, package, tool, hf_model, hf_dataset, paper,
+        entity_type filters to one of: repository, package, tool, hf_model, hf_dataset, paper, web_page,
         note, topic, collection, decision, experiment, project. Returns items with IDs to pass to
         get_entity, plus open conflicts. project (ID or name) limits it to one project; scope is then
         project (default), related (also items one link away), or vault, and outside_scope counts the

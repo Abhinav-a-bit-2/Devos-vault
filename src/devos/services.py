@@ -264,20 +264,24 @@ class VaultService:
         if not isinstance(qualifiers, dict):
             raise DevosError("invalid_input", "Relation qualifiers must be a JSON object.")
         with self.store.transaction():
-            left, right = self.store.entity(subject), self.store.entity(obj)
-            subject, obj = left["id"], right["id"]
-            allowed_left, allowed_right = RELATIONS[relation]
-            if left["type_key"] not in allowed_left or right["type_key"] not in allowed_right:
-                raise DevosError("invalid_relation", "These entity types do not support that directed relation.")
-            if relation == "similar_to":
-                subject, obj = sorted([subject, obj])
-            qualifier_hash = digest(qualifiers)
-            self.store.execute("INSERT OR IGNORE INTO edges VALUES (?,?,?,?,?,?,?)",
-                               (uid(), subject, relation, obj, canonical(qualifiers), qualifier_hash, utcnow()))
-            edge = self.store.one("SELECT * FROM edges WHERE subject_id=? AND relation_key=? AND object_id=? AND qualifier_hash=?",
-                                  (subject, relation, obj, qualifier_hash))
-            assert edge
-            self._claim(edge_id=edge["id"], predicate="exists", value=True)
+            return self._link(subject, relation, obj, qualifiers)
+
+    def _link(self, subject: str, relation: str, obj: str, qualifiers: dict[str, Any]) -> dict[str, Any]:
+        """Record a manual relation. Callers own the transaction."""
+        left, right = self.store.entity(subject), self.store.entity(obj)
+        subject, obj = left["id"], right["id"]
+        allowed_left, allowed_right = RELATIONS[relation]
+        if left["type_key"] not in allowed_left or right["type_key"] not in allowed_right:
+            raise DevosError("invalid_relation", "These entity types do not support that directed relation.")
+        if relation == "similar_to":
+            subject, obj = sorted([subject, obj])
+        qualifier_hash = digest(qualifiers)
+        self.store.execute("INSERT OR IGNORE INTO edges VALUES (?,?,?,?,?,?,?)",
+                           (uid(), subject, relation, obj, canonical(qualifiers), qualifier_hash, utcnow()))
+        edge = self.store.one("SELECT * FROM edges WHERE subject_id=? AND relation_key=? AND object_id=? AND qualifier_hash=?",
+                              (subject, relation, obj, qualifier_hash))
+        assert edge
+        self._claim(edge_id=edge["id"], predicate="exists", value=True)
         return edge
 
     def search(self, query: str, *, limit: int = 20, offset: int = 0, entity_type: str | None = None,
@@ -316,9 +320,11 @@ class IngestService(VaultService):
 
     def enqueue(self, inputs: list[str], *, offline: bool = False, replay: bool = False,
                 adapter: str | None = None, snapshots: dict[str, str] | None = None,
-                queue: dict[str, Any] | None = None, project: str | None = None) -> str:
+                queue: dict[str, Any] | None = None, project: str | None = None,
+                notes: list[str] | None = None) -> str:
         """Create a durable job. ``queue`` ({state, priority}) queues each imported item that has no status yet;
-        ``project`` adds each imported item to that project."""
+        ``project`` adds each imported item to that project; each note in ``notes`` (saved by the browser
+        extension before the item existed) gets a ``mentions`` link to the imported item."""
         if not inputs or any(not value.strip() for value in inputs):
             raise DevosError("invalid_input", "Supply at least one nonempty input.")
         credentials = [os.environ.get(key) for key in ("GITHUB_TOKEN", "HF_TOKEN")]
@@ -335,6 +341,8 @@ class IngestService(VaultService):
             projects = ProjectService(self.store)
             config["project"] = projects.resolve(project)
             projects._writable(config["project"])
+        if notes:
+            config["notes"] = list(notes)
         return self.store.create_job(inputs, mode="replay" if replay else "fetch", config=config)
 
     def resume(self, job_id: str) -> dict[str, Any]:
@@ -371,7 +379,7 @@ class IngestService(VaultService):
                     raise DevosError("invalid_input", "Selected snapshot does not match the requested adapter resources.")
                 validate_batch(batch)
                 self._persist(batch, owned, producer, version, digest(config), queue=config.get("queue"),
-                              project=config.get("project"))
+                              project=config.get("project"), notes=config.get("notes"))
             except KeyboardInterrupt:
                 self._failure(owned, DevosError("canceled", "Canceled by user."), canceled=True)
                 with self.store.transaction():
@@ -448,7 +456,8 @@ class IngestService(VaultService):
         return entity_id, conflict
 
     def _persist(self, batch: Batch, target: dict[str, Any], producer: str, version: str, config: str,
-                 *, queue: dict[str, Any] | None = None, project: str | None = None) -> None:
+                 *, queue: dict[str, Any] | None = None, project: str | None = None,
+                 notes: list[str] | None = None) -> None:
         with self.store.transaction():
             self.store.check_lease(target["id"], target["lease_token"])
             entity_id, review = self._resolve(batch)
@@ -521,6 +530,9 @@ class IngestService(VaultService):
             if project and self.store.one("SELECT 1 FROM project_state WHERE project_id=? AND status='active'",
                                           (project,)):
                 add_member(self.store, project, entity_id)
+            for note_id in notes or ():
+                if self.store.one("SELECT 1 FROM entities WHERE id=? AND type_key='note'", (note_id,)):
+                    self._link(note_id, "mentions", entity_id, {})
             if self.before_commit:
                 self.before_commit()
             self.store.check_lease(target["id"], target["lease_token"])

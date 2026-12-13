@@ -5,12 +5,13 @@ import { api, type DiscoverResult, type Entity, type Trail, type TrailItem, type
 import { labels, glyphs, Icon, typeName, human, relationNote, safeHref, message, active, Badge, ErrorBox, Modal, Sheet, shortDate, when, since } from './ui';
 import { EntityProjects, ExperimentDialog, InProject, ProjectForm, ProjectHomeView, ProjectList, ProjectMark, ProjectPicker, ScopeSwitch, scopeHints } from './projects';
 import type { ProjectSummary, Scope } from './api/client';
+import { ExtensionSettings } from './extension';
 import './fonts.css';
 import './style.css';
 
 const statusLabels: Record<QueueState, string> = { to_read: 'To read', reading: 'Reading', done: 'Done' };
 const priorities: Priority[] = ['high', 'normal', 'low'];
-const queueable = ['repository', 'paper', 'hf_model', 'hf_dataset', 'package', 'tool'];
+const queueable = ['repository', 'paper', 'hf_model', 'hf_dataset', 'package', 'tool', 'web_page'];
 const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 const nextStep: Partial<Record<QueueState, [QueueState, string]>> = { to_read: ['reading', 'Start reading'], reading: ['done', 'Mark done'] };
 function ImportSummary({ result, close, imported }: { result: ImportResult; close: () => void; imported: (id: string) => void }) {
@@ -222,7 +223,7 @@ function GraphView({ graph, open, root, clear }: { graph: Graph; open: (id: stri
   const phone = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches;
   const touch = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
   const [zoom, setZoom] = useState(phone ? 1.3 : 1); const [hover, setHover] = useState('');
-  const groups = ['paper','repository','hf_model','hf_dataset','note','package','tool','collection','topic','decision'];
+  const groups = ['paper','repository','hf_model','hf_dataset','web_page','note','package','tool','collection','topic','decision'];
   const positions = React.useMemo(() => layoutGraph(graph, groups), [graph]);
   const present = groups.filter(type=>graph.nodes.some(node=>node.type_key===type));
   const degree = new Map<string, number>(); graph.edges.forEach(e => { degree.set(e.subject_id, (degree.get(e.subject_id) || 0) + 1); degree.set(e.object_id, (degree.get(e.object_id) || 0) + 1); });
@@ -572,12 +573,12 @@ function App() {
   function imported(id:string){setAdding(false);setEntityId('');setSelectedJob(id);setView('activity');refresh();}
   function openDecision(id:string){setEntityId('');setDecisionId(id);setView('decisions');}
   function navigate(next:string,type=''){setView(next);setFilter(type);setOffset(0);setQ('');}
-  const [moreOpen,setMoreOpen]=useState(false);
+  const [moreOpen,setMoreOpen]=useState(false);const [extensionOpen,setExtensionOpen]=useState(false);
   const searchRef=useRef<HTMLInputElement>(null);
   // "/" focuses the library search, as in most developer tools. Ignored while typing in a field.
   useEffect(()=>{const onKey=(e:KeyboardEvent)=>{const t=e.target as HTMLElement;if(e.key!=='/'||e.metaKey||e.ctrlKey||e.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable||document.querySelector('dialog[open]'))return;e.preventDefault();if(view!=='library')navigate('library');setTimeout(()=>searchRef.current?.focus(),0);};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[view]);
   const baseTabs:[string,string][]=[['','All items'],['repository','Repositories'],['paper','Papers'],['hf_model','Models'],['hf_dataset','Datasets'],['note','Notes']];
-  const extraTabs:[string,string][]=([['package','Packages'],['tool','Tools'],['collection','Reports'],['decision','Decisions'],['topic','Topics']] as [string,string][]).filter(([type])=>(stats?.by_type[type]??0)>0);
+  const extraTabs:[string,string][]=([['web_page','Web pages'],['package','Packages'],['tool','Tools'],['collection','Reports'],['decision','Decisions'],['topic','Topics']] as [string,string][]).filter(([type])=>(stats?.by_type[type]??0)>0);
   const tabs=[...baseTabs,...extraTabs];
   const sections:[string,string,string,string][]=[['project','project',activeProject?'Project home':'Projects',activeProject?'Project':'Projects'],['library','library','Library','Library'],['inbox','inbox','Inbox','Inbox'],['queue','bookmark','Reading queue','Queue'],['graph','graph','Knowledge graph','Graph'],['decisions','decision','Decisions','Decisions'],['reports','pin','Reports','Reports'],['activity','clock','Activity','Activity'],['reviews','merge','Reviews','Reviews']];
   const count=(key:string):number=>key==='inbox'?stats?.changes??0:key==='queue'?stats?.queue??0:key==='decisions'?stats?.decisions_needing_review??0:key==='reviews'?stats?.reviews??0:key==='activity'?stats?.active_jobs??0:0;
@@ -620,7 +621,7 @@ function App() {
       <nav aria-label="Workspace">{sections.map(([key,icon,label])=><button key={key} className={view===key?'active':''} aria-current={view===key?'page':undefined} onClick={()=>navigate(key)}><Icon name={icon}/><span>{label}</span>{navCount(key)}</button>)}</nav>
       <p className="nav-label source-nav-label">YOUR SOURCES</p>
       <nav className="source-nav" aria-label="Your sources">{[['repository','GitHub'],['paper','arXiv'],['hf_model','Hugging Face models'],['hf_dataset','Hugging Face datasets']].map(([type,label])=><button key={type} className={view==='library'&&filter===type?'source-active':''} onClick={()=>navigate('library',type)}><span className={`source-dot type-${type}`}/><span>{label}</span><b className="source-count">{stats?.by_type[type] ?? 0}</b></button>)}</nav>
-      <div className="sidebar-bottom"><div className="local-badge"><span/><div><strong>Yours, by default</strong><small>Stored locally on this device</small></div></div><a className="export-link" href="/api/export" download><Icon name="download" size={17}/><span>Export vault</span></a><span className="version">DEVOS / {__DEVOS_VERSION__}</span></div>
+      <div className="sidebar-bottom"><div className="local-badge"><span/><div><strong>Yours, by default</strong><small>Stored locally on this device</small></div></div><button className="export-link extension-link" title="Browser extension" onClick={()=>setExtensionOpen(true)}><Icon name="link" size={17}/><span>Browser extension</span></button><a className="export-link" href="/api/export" download title="Export vault"><Icon name="download" size={17}/><span>Export vault</span></a><span className="version">DEVOS / {__DEVOS_VERSION__}</span></div>
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumb"><button className="crumb-project" aria-haspopup="dialog" onClick={()=>setPicking(true)}>{activeProject?<><ProjectMark name={activeProject.name} color={activeProject.color} size="sm"/><span>{activeProject.name}</span></>:<span>Whole vault</span>}<Icon name="chevron" size={14}/><span className="sr-only">, switch project</span></button><span aria-hidden="true">/</span><strong>{current[2]}</strong></div><div className="topbar-actions"><span className="local-status"><i/>Local vault</span><button className="button primary" aria-label="Add source" onClick={()=>{setAddMode('source');setAdding(true);}}><Icon name="plus" size={17}/><span className="add-label" aria-hidden="true">Add source</span></button></div></header>
@@ -653,12 +654,13 @@ function App() {
       </main>
     </div>
     <nav className="tab-bar" aria-label="Sections">{phoneTabs.map(key=>{const [,icon,,short]=sections.find(s=>s[0]===key)!;const n=count(key);return <button key={key} className={view===key?'active':''} aria-current={view===key?'page':undefined} onClick={()=>navigate(key)}><span className="tab-icon"><Icon name={icon} size={22}/>{n>0&&<b aria-label={`${n} ${key==='queue'?'queued':key==='inbox'?'unread':'need review'}`}>{n>99?'99+':n}</b>}</span><span>{short}</span></button>;})}<button className={!phoneTabs.includes(view)?'active':''} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={()=>setMoreOpen(true)}><span className="tab-icon"><Icon name="more" size={22}/>{moreHasAttention&&<i aria-label="Something needs review"/>}</span><span>{phoneTabs.includes(view)?'More':current[3]}</span></button></nav>
-    {moreOpen&&<Sheet title="More sections" close={()=>setMoreOpen(false)}><div className="sheet-list"><button className="sheet-project" onClick={()=>{setMoreOpen(false);setPicking(true);}}>{activeProject?<ProjectMark name={activeProject.name} color={activeProject.color} size="sm"/>:<Icon name="library"/>}<span>{activeProject?activeProject.name:'Whole vault'}<small>Switch project</small></span><Icon name="chevron" size={16}/></button>{sections.filter(([key])=>!phoneTabs.includes(key)).map(([key,icon,label])=><button key={key} className={view===key?'active':''} aria-current={view===key?'page':undefined} onClick={()=>{setMoreOpen(false);navigate(key);}}><Icon name={icon}/><span>{label}</span>{count(key)>0&&<b className={needsYou(key)?'attention-count':undefined}>{count(key)}</b>}</button>)}<a className="sheet-export" href="/api/export" download><Icon name="download"/><span>Export vault</span></a></div></Sheet>}
+    {moreOpen&&<Sheet title="More sections" close={()=>setMoreOpen(false)}><div className="sheet-list"><button className="sheet-project" onClick={()=>{setMoreOpen(false);setPicking(true);}}>{activeProject?<ProjectMark name={activeProject.name} color={activeProject.color} size="sm"/>:<Icon name="library"/>}<span>{activeProject?activeProject.name:'Whole vault'}<small>Switch project</small></span><Icon name="chevron" size={16}/></button>{sections.filter(([key])=>!phoneTabs.includes(key)).map(([key,icon,label])=><button key={key} className={view===key?'active':''} aria-current={view===key?'page':undefined} onClick={()=>{setMoreOpen(false);navigate(key);}}><Icon name={icon}/><span>{label}</span>{count(key)>0&&<b className={needsYou(key)?'attention-count':undefined}>{count(key)}</b>}</button>)}<button className="sheet-export" onClick={()=>{setMoreOpen(false);setExtensionOpen(true);}}><Icon name="link"/><span>Browser extension</span></button><a className="sheet-export" href="/api/export" download><Icon name="download"/><span>Export vault</span></a></div></Sheet>}
     {adding&&<AddSource project={writableProject} initial={addMode} close={()=>setAdding(false)} imported={imported} added={id=>{setAdding(false);setEntityId(id);refresh();}}/>}
     {entityId&&<EntityPanel key={entityId} id={entityId} close={()=>setEntityId('')} openEntity={setEntityId} imported={imported} changed={refresh} explore={id=>{setRoot(id);setEntityId('');setView('graph');}} openDecision={openDecision} record={chosen=>setRecording(chosen)} activeProject={activeProject} openExperiment={id=>{setEntityId('');setExperimentId(id);}}/>}
     {recording&&<NewDecision project={writableProject} chosen={recording} close={()=>setRecording(null)} created={id=>{setRecording(null);openDecision(id);refresh();}}/>}
     {picking&&<ProjectPicker current={projectId} choose={choose} close={()=>setPicking(false)} create={()=>setProjectForm({})}/>}
     {projectForm&&<ProjectForm project={projectForm.project} close={()=>setProjectForm(null)} saved={p=>{const isNew=!projectForm.project;setProjectForm(null);setProjects(ps=>[p,...ps.filter(x=>x.id!==p.id)]);refresh();if(isNew)choose(p.id);}}/>}
+    {extensionOpen&&<ExtensionSettings close={()=>setExtensionOpen(false)}/>}
     {experimentId&&<ExperimentDialog key={experimentId} id={experimentId} close={()=>setExperimentId('')} changed={refresh} openEntity={id=>{setExperimentId('');setEntityId(id);}}/>}
     <Toaster position="bottom-right" offset={20} mobileOffset={{bottom:88}} toastOptions={{className:'toast'}} visibleToasts={3}/>
   </div>;

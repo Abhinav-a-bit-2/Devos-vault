@@ -953,6 +953,142 @@ export interface paths {
         patch: operations["edit_experiment"];
         trace?: never;
     };
+    "/api/capture/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture Pair */
+        post: operations["capture_pair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capture/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capture Status */
+        get: operations["capture_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capture/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capture Projects */
+        get: operations["capture_projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capture/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture Check */
+        post: operations["capture_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/capture/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture Save */
+        post: operations["capture_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extension/pairing-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extension Pairing Code */
+        post: operations["extension_pairing_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extension/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Extension Tokens */
+        get: operations["extension_tokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extension/tokens/{token_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Extension Token */
+        post: operations["revoke_extension_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1045,6 +1181,24 @@ export interface components {
             missing_count: number;
             /** Raw Included */
             raw_included: boolean;
+        };
+        /** CaptureProject */
+        CaptureProject: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Color */
+            color: string;
+        };
+        /** CaptureStatus */
+        CaptureStatus: {
+            /** Ok */
+            ok: boolean;
+            /** Version */
+            version: string;
+            /** Extension */
+            extension: string;
         };
         /** ChangeClaim */
         ChangeClaim: {
@@ -1208,6 +1362,30 @@ export interface components {
              */
             state: "unread" | "seen" | "dismissed";
             counts: components["schemas"]["ChangeCounts"];
+        };
+        /** CheckInput */
+        CheckInput: {
+            /** Url */
+            url: string;
+        };
+        /** CheckResult */
+        CheckResult: {
+            /** Url */
+            url: string;
+            /** Type */
+            type: string;
+            /** Kind */
+            kind: string;
+            /** Saved */
+            saved: boolean;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Projects */
+            projects: components["schemas"]["CaptureProject"][];
+            /** Pending */
+            pending: boolean;
         };
         /** ClaimRelation */
         ClaimRelation: {
@@ -1511,6 +1689,8 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** EmptyInput */
+        EmptyInput: Record<string, never>;
         /** EntityDetail */
         EntityDetail: {
             /** Id */
@@ -1789,6 +1969,19 @@ export interface components {
             created_at: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** ExtensionToken */
+        ExtensionToken: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Created At */
+            created_at: string;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Revoked At */
+            revoked_at?: string | null;
         };
         /** GraphData */
         GraphData: {
@@ -2079,6 +2272,32 @@ export interface components {
             by_type: {
                 [key: string]: number;
             };
+        };
+        /** PairInput */
+        PairInput: {
+            /** Code */
+            code: string;
+            /**
+             * Name
+             * @default Browser extension
+             */
+            name: string;
+        };
+        /** PairResult */
+        PairResult: {
+            /** Token */
+            token: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** PairingCode */
+        PairingCode: {
+            /** Code */
+            code: string;
+            /** Expires In */
+            expires_in: number;
         };
         /** ProjectArchive */
         ProjectArchive: {
@@ -2555,6 +2774,62 @@ export interface components {
             survivor?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /** SaveInput */
+        SaveInput: {
+            /** Url */
+            url: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Project */
+            project: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Highlight
+             * @default
+             */
+            highlight: string;
+            /** Queue */
+            queue?: boolean | null;
+        };
+        /** SaveProject */
+        SaveProject: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** SaveResult */
+        SaveResult: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "added" | "existing" | "importing";
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Added To Project */
+            added_to_project: boolean;
+            /** Queued */
+            queued: boolean;
+            /** Url */
+            url: string;
+            /** Type */
+            type: string;
+            /** Kind */
+            kind: string;
+            /** Note Ids */
+            note_ids: string[];
+            project: components["schemas"]["SaveProject"];
         };
         /** StarsImport */
         StarsImport: {
@@ -4988,6 +5263,233 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExperimentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_pair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureStatus"];
+                };
+            };
+        };
+    };
+    capture_projects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureProject"][];
+                };
+            };
+        };
+    };
+    capture_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_pairing_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCode"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extension_tokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionToken"][];
+                };
+            };
+        };
+    };
+    revoke_extension_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionToken"];
                 };
             };
             /** @description Validation Error */

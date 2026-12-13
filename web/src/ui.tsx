@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 
-export const labels: Record<string, string> = { repository: 'Repository', paper: 'Paper', hf_model: 'Model', hf_dataset: 'Dataset', note: 'Note', package: 'Package', tool: 'Tool', collection: 'Collection', topic: 'Topic', decision: 'Decision', project: 'Project', experiment: 'Experiment' };
+export const labels: Record<string, string> = { repository: 'Repository', paper: 'Paper', hf_model: 'Model', hf_dataset: 'Dataset', note: 'Note', package: 'Package', tool: 'Tool', collection: 'Collection', topic: 'Topic', decision: 'Decision', project: 'Project', experiment: 'Experiment', web_page: 'Web page' };
 export const glyphs: Record<string, string> = {
   library:'M4 4h5v16H4zM11 4h5v16h-5zM18 5l3-1 3 15-3 1z',
   graph:'M12 9v6M9 7L5 5m10 2 4-2M9 17l-4 2m10-2 4 2M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0M2 3h4v4H2zM18 3h4v4h-4zM2 17h4v4H2zM18 17h4v4h-4z',
@@ -15,6 +15,7 @@ export const glyphs: Record<string, string> = {
   project:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
   experiment:'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 14h9',
   chevron:'M8 10l4 4 4-4',
+  web_page:'M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
   decision:'M12 3v18M6 5h10l3 3-3 3H6zM18 13H8l-3 3 3 3h10z',
   check:'M5 12l4 4L19 6', more:'M5 12h.01M12 12h.01M19 12h.01', undo:'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', pin:'M12 16v6M7 16h10l-2-5V4h1V2H8v2h1v7z', inbox:'M3 13h5l2 3h4l2-3h5M5 4h14l2 9v7H3v-7z', bookmark:'M6 3h12v18l-6-4-6 4z', upload:'M12 15V3M7 8l5-5 5 5M4 17v4h16v-4', merge:'M6 3v6a6 6 0 0 0 6 6h6M6 21v-6M15 12l3 3-3 3', download:'M12 3v12M7 10l5 5 5-5M4 17v4h16v-4', back:'M19 12H5m6-6-6 6 6 6', refresh:'M20 7v5h-5M4 17v-5h5M5 7a8 8 0 0 1 13-2l2 3M4 16l2 3a8 8 0 0 0 13-2', info:'M12 11v6m0-10v1M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0', link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3',
 };

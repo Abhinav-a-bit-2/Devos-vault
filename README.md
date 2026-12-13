@@ -141,6 +141,10 @@ Watch an item (`devos watch ID`, or **Check for changes** on its page) and Devos
 
 A project groups the papers, code, decisions, and experiments behind one piece of work, without moving or copying anything. Each item gets a role and a note in the project, and every change is kept on an append-only timeline. Lists can show **Project only**, **Related** (project items plus anything linked to them), or the **Whole vault**. Log an experiment with just a title (`devos exp "Batch size 64 vs 128" --project Thesis`) and fill in the setup, metrics, and results later. In the web app, switch projects from the sidebar or the breadcrumb. See [docs/projects.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/projects.md).
 
+## Browser extension
+
+Save the page you're reading into a project in one click, with a note or a highlight, from Chrome or Firefox. arXiv, GitHub, and Hugging Face pages are imported with their full record; other pages are saved as web pages. The extension talks only to `devos serve` on your computer. Pair it with **Browser extension** in the web app's sidebar or `devos extension pair`. See [docs/extension.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/extension.md).
+
 ## Decision records
 
 `devos decide "Use VectorKit over FastIndex" --for ID --against ID` records what you chose, what you rejected, and why. Pin claims as evidence (find their IDs with `devos decisions claims ID`) or add your own, such as a benchmark you ran. When a pinned claim or a chosen or rejected item changes, the decision is flagged for review in the same step that adds the change to the inbox. `devos decisions reaffirm ID` pins the current evidence and clears the flag; `retire` keeps the record but stops flagging it. The web app has a Decisions page and a **Record why** button on every item. See [docs/decisions.md](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/docs/decisions.md).

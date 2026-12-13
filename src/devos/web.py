@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
+import re
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
@@ -12,13 +14,14 @@ from typing import Any, Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from devos import __version__
 from devos.bundles import BundleService
+from devos.capture import CaptureService
 from devos.changes import ChangeService
 from devos.core import ENTITY_TYPES, MANUAL_ADD_TYPES, RELATIONS, DevosError
 from devos.decisions import DecisionService
@@ -949,6 +952,100 @@ class ProjectHome(BaseModel):
     timeline: Timeline
 
 
+# Browser extension capture (0.6). Every model here is all the extension can see.
+
+class PairInput(InputModel):
+    code: str = Field(min_length=1, max_length=20)
+    name: str = Field(default="Browser extension", max_length=80)
+
+
+class PairResult(BaseModel):
+    token: str
+    id: str
+    name: str
+
+
+class CaptureStatus(BaseModel):
+    ok: bool
+    version: str
+    extension: str
+
+
+class CaptureProject(BaseModel):
+    id: str
+    name: str
+    color: str
+
+
+class CheckInput(InputModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class CheckResult(BaseModel):
+    url: str
+    type: str
+    kind: str
+    saved: bool
+    entity_id: str | None = None
+    name: str | None = None
+    projects: list[CaptureProject]
+    pending: bool
+
+
+class SaveInput(InputModel):
+    url: str = Field(min_length=1, max_length=2048)
+    title: str = Field(default="", max_length=2000)
+    project: str = Field(min_length=1, max_length=200)
+    note: str = Field(default="", max_length=20000)
+    highlight: str = Field(default="", max_length=20000)
+    queue: bool | None = None
+
+
+class SaveProject(BaseModel):
+    id: str
+    name: str
+
+
+class SaveResult(BaseModel):
+    outcome: Literal["added", "existing", "importing"]
+    entity_id: str | None = None
+    job_id: str | None = None
+    added_to_project: bool
+    queued: bool
+    url: str
+    type: str
+    kind: str
+    note_ids: list[str]
+    project: SaveProject
+
+
+class PairingCode(BaseModel):
+    code: str
+    expires_in: int
+
+
+class ExtensionToken(BaseModel):
+    id: str
+    name: str
+    created_at: str
+    last_used_at: str | None = None
+    revoked_at: str | None = None
+
+
+class EmptyInput(InputModel):
+    pass
+
+
+EXTENSION_ORIGIN = re.compile(r"chrome-extension://[a-p]{32}|moz-extension://[0-9a-f-]{36}")
+
+
+def _extension_origins() -> frozenset[str] | None:
+    """DEVOS_EXTENSION_ORIGINS pins the extension origins Devos accepts (comma-separated). Unset, any
+    Chrome or Firefox extension origin may call the capture routes, and the paired token is the check."""
+    raw = os.environ.get("DEVOS_EXTENSION_ORIGINS", "").strip()
+    return frozenset(o.strip().rstrip("/") for o in raw.split(",") if o.strip()) if raw else None
+
+
 def create_app(vault_path: str | Path, *, transport: Transport | None = None, run_worker: bool = True) -> FastAPI:
     path = Path(vault_path).expanduser().resolve()
     runner = JobRunner(path, transport=transport)
@@ -967,21 +1064,45 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
                   docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "[::1]"])
 
+    pinned_origins = _extension_origins()
+
+    def extension_origin(origin: str | None) -> bool:
+        if not origin or not EXTENSION_ORIGIN.fullmatch(origin):
+            return False
+        return pinned_origins is None or origin in pinned_origins
+
     @app.middleware("http")
     async def local_boundary(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.headers.get("sec-fetch-site") == "cross-site" or (origin and urlsplit(origin).netloc != request.headers.get("host")):
+        # The extension's narrow door: only /api/capture/* accepts an extension origin, and every
+        # capture route except pairing also needs a paired token. Every other route stays same-origin.
+        capture = request.url.path.startswith("/api/capture/")
+        from_extension = capture and extension_origin(origin)
+        if from_extension:
+            if request.method == "OPTIONS":
+                return Response(status_code=204, headers={
+                    "Access-Control-Allow-Origin": origin or "", "Access-Control-Allow-Methods": "GET, POST",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "600",
+                    "Vary": "Origin"})
+        elif capture and origin is None:
+            pass  # Not a browser page: a page's cross-origin fetch always carries Origin. The token still applies.
+        elif request.headers.get("sec-fetch-site") == "cross-site" or (origin and urlsplit(origin).netloc != request.headers.get("host")):
             return JSONResponse({"error": {"code": "origin_denied", "message": "Use the local Devos browser tab."}}, status_code=403)
         if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
-            if request.headers.get("x-devos-request") != "1" or not request.headers.get("content-type", "").startswith("application/json"):
+            json_body = request.headers.get("content-type", "").startswith("application/json")
+            if not json_body or (not capture and request.headers.get("x-devos-request") != "1"):
                 return JSONResponse({"error": {"code": "invalid_request", "message": "JSON and X-Devos-Request headers are required."}}, status_code=403)
+            limit = 100_000 if capture else 1_000_000
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
-                if len(body) > 1_000_000:
-                    return JSONResponse({"error": {"code": "too_large", "message": "Request exceeds 1 MB."}}, status_code=413)
+                if len(body) > limit:
+                    return JSONResponse({"error": {"code": "too_large", "message": f"Request exceeds {limit // 1000} KB."}}, status_code=413)
             request._body = bytes(body)
         response = await call_next(request)
+        if from_extension:
+            response.headers["Access-Control-Allow-Origin"] = origin or ""
+            response.headers["Vary"] = "Origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
@@ -990,7 +1111,8 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
 
     @app.exception_handler(DevosError)
     async def domain_error(request: Request, exc: DevosError):
-        return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=404 if exc.code == "not_found" else 400)
+        status = {"not_found": 404, "unauthorized": 401, "pairing_failed": 403}.get(exc.code, 400)
+        return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=status)
 
     def with_vault(operation: Callable[[VaultService], Any]) -> Any:
         store = SQLiteStore(path)
@@ -1408,6 +1530,55 @@ def create_app(vault_path: str | Path, *, transport: Transport | None = None, ru
     def edit_experiment(experiment_id: str, body: ExperimentEdit):
         return experiments(lambda service: service.update(experiment_id, title=body.title, uses=body.uses,
                                                           **experiment_fields(body)))
+
+    # Browser extension: the capture routes (token) and the web app's pairing controls (same origin).
+
+    def capture(operation: Callable[[CaptureService], Any], request: Request | None = None) -> Any:
+        def run(service: VaultService) -> Any:
+            captures = CaptureService(service.store)
+            if request is not None:
+                header = request.headers.get("authorization", "")
+                captures.authenticate(header[7:].strip() if header.lower().startswith("bearer ") else None)
+            return operation(captures)
+        return with_vault(run)
+
+    @app.post("/api/capture/pair", operation_id="capture_pair", response_model=PairResult)
+    def capture_pair(body: PairInput):
+        return capture(lambda service: service.pair(body.code, body.name))
+
+    @app.get("/api/capture/status", operation_id="capture_status", response_model=CaptureStatus)
+    def capture_status(request: Request):
+        return capture(lambda service: {"ok": True, "version": __version__, "extension": "1"}, request)
+
+    @app.get("/api/capture/projects", operation_id="capture_projects", response_model=list[CaptureProject])
+    def capture_projects(request: Request):
+        return capture(lambda service: service.projects(), request)
+
+    @app.post("/api/capture/check", operation_id="capture_check", response_model=CheckResult)
+    def capture_check(body: CheckInput, request: Request):
+        return capture(lambda service: service.check(body.url), request)
+
+    @app.post("/api/capture/save", operation_id="capture_save", response_model=SaveResult, status_code=201)
+    def capture_save(body: SaveInput, request: Request):
+        result = capture(lambda service: service.save(body.url, title=body.title, project=body.project,
+                                                      note=body.note, highlight=body.highlight,
+                                                      queue=body.queue), request)
+        if result["job_id"]:
+            runner.wake()
+        return result
+
+    @app.post("/api/extension/pairing-code", operation_id="extension_pairing_code", response_model=PairingCode)
+    def extension_pairing_code(body: EmptyInput):
+        return capture(lambda service: service.create_pairing_code())
+
+    @app.get("/api/extension/tokens", operation_id="extension_tokens", response_model=list[ExtensionToken])
+    def extension_tokens():
+        return capture(lambda service: service.tokens())
+
+    @app.post("/api/extension/tokens/{token_id}/revoke", operation_id="revoke_extension_token",
+              response_model=ExtensionToken)
+    def revoke_extension_token(token_id: str, body: EmptyInput):
+        return capture(lambda service: service.revoke(token_id))
 
     static = Path(str(files("devos").joinpath("web_dist")))
     if (static / "assets").is_dir():

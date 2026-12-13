@@ -13,7 +13,7 @@ from uuid import uuid4
 
 ENTITY_TYPES = (
     "repository", "package", "tool", "hf_model", "hf_dataset", "paper",
-    "note", "topic", "collection", "decision", "project", "experiment",
+    "note", "topic", "collection", "decision", "project", "experiment", "web_page",
 )
 # Decisions, projects, and experiments have their own services (decisions.py, projects.py,
 # experiments.py), which also write their state.

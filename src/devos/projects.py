@@ -33,7 +33,7 @@ SCOPES = ("project", "related", "vault")
 ROLES = ("source", "reference", "output")
 STATUSES = ("active", "archived")
 COLORS = ("blue", "green", "amber", "purple", "rose", "teal", "slate")
-RESEARCH_TYPES = ("paper", "repository", "hf_model", "hf_dataset", "package", "tool", "note")
+RESEARCH_TYPES = ("paper", "repository", "hf_model", "hf_dataset", "package", "tool", "web_page", "note")
 # Things that hold no project context of their own and cannot be members.
 NOT_MEMBERS = frozenset({"project", "topic"})
 MAX_NAME = 200

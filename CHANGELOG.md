@@ -4,9 +4,11 @@ Notable changes to Devos. The format follows [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The vault schema goes from version 7 to version 8.
+The vault schema goes from version 7 to version 9.
 
 ### Added
+
+- **Browser extension for Chrome and Firefox** (`extension/`). Save the current page into a project with one click, the Alt+Shift+S shortcut, or a note; select text and right-click to save a highlight. arXiv, GitHub, and Hugging Face pages run the normal import; other pages become **Web page** items; notes and highlights become Note items linked to the page. Saves wait in the extension when Devos is not running. An opt-in ✓ on pages already saved. The extension talks only to `devos serve` on 127.0.0.1 and can only reach the new `/api/capture/*` routes, with a token from a one-time pairing code: `devos extension pair|tokens|revoke` and **Browser extension** in the web app. See [docs/extension.md](docs/extension.md).
 
 - **Projects.** Group the papers, code, notes, decisions, and experiments behind one piece of work, without moving or copying items. Each item has a role, note, and tags per project; every change goes to an append-only project log, and the timeline also shows source changes to project items. Lists switch between **Project only**, **Related** (one link away), and **Whole vault**. `devos project`, `--project` on queue, search, decide, imports, and extract, the `/api/projects` endpoints, and a project picker, project home, and item Projects section in the web app. See [docs/projects.md](docs/projects.md).
 - **Experiments.** Log what you tried with only a title, then add objective, hypothesis, setup, environment (`--capture-env`), code reference, metrics, status, result, files, and conclusion: `devos exp`, `/api/experiments`, and quick log on the project home.
