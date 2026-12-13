@@ -47,6 +47,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
+      - run: npm test
+        working-directory: web
       - run: python tools/export_openapi.py
       - run: npm run api:generate
         working-directory: web

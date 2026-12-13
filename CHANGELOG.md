@@ -20,6 +20,10 @@ The vault schema goes from version 7 to version 9.
 
 - The Library no longer lists projects themselves as items.
 
+### Fixed
+
+- Switching from a project's home to **Whole vault** now opens the Library, instead of leaving you on the project list until you reload the page.
+
 ## [0.4.0] - 2026-12-12
 
 First release published to PyPI. The vault schema goes from version 2 to version 7.

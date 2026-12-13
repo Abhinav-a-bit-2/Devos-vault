@@ -6,6 +6,7 @@ import { labels, glyphs, Icon, typeName, human, relationNote, safeHref, message,
 import { EntityProjects, ExperimentDialog, InProject, ProjectForm, ProjectHomeView, ProjectList, ProjectMark, ProjectPicker, ScopeSwitch, scopeHints } from './projects';
 import type { ProjectSummary, Scope } from './api/client';
 import { ExtensionSettings } from './extension';
+import { viewAfterProjectChange } from './navigation';
 import './fonts.css';
 import './style.css';
 
@@ -563,7 +564,7 @@ function App() {
   const [error,setError]=useState('');const [loading,setLoading]=useState(true);const [adding,setAdding]=useState(false);const [entityId,setEntityId]=useState('');const [root,setRoot]=useState('');const [selectedJob,setSelectedJob]=useState('');const [revision,setRevision]=useState(0);const [addMode,setAddMode]=useState<'source'|'library'>('source');const [decisionId,setDecisionId]=useState('');const [recording,setRecording]=useState<{ id: string; name: string; type_key: string }[]|null>(null);const [reportId,setReportId]=useState('');
   const [projectId,setProjectId]=useState(()=>localStorage.getItem('devos.project')||'');const [projects,setProjects]=useState<ProjectSummary[]>([]);const [picking,setPicking]=useState(false);const [projectForm,setProjectForm]=useState<{project?:ProjectSummary}|null>(null);const [experimentId,setExperimentId]=useState('');const [libScope,setLibScope]=useState<Scope>('vault');const [graphScope,setGraphScope]=useState<Scope>('related');
   const activeProject=projects.find(p=>p.id===projectId);const writableProject=activeProject?.status==='active'?activeProject:undefined;
-  function choose(id:string){setProjectId(id);if(id)localStorage.setItem('devos.project',id);else localStorage.removeItem('devos.project');setLibScope('vault');setGraphScope('related');setOffset(0);setRoot('');if(id)setView('project');}
+  function choose(id:string){setProjectId(id);if(id)localStorage.setItem('devos.project',id);else localStorage.removeItem('devos.project');setLibScope('vault');setGraphScope('related');setOffset(0);setRoot('');setView(v=>viewAfterProjectChange(v,id));}
   const refresh=()=>setRevision(n=>n+1);
   useEffect(()=>{api.projects(true).then(r=>{setProjects(r.items);if(projectId&&!r.items.some(p=>p.id===projectId))choose('');}).catch(e=>setError(message(e)));},[revision]);
   useEffect(()=>{api.stats().then(setStats).catch(e=>setError(message(e)));api.jobs().then(setJobs).catch(e=>setError(message(e)));},[revision]);
