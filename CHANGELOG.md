@@ -4,7 +4,9 @@ Notable changes to Devos. The format follows [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-The vault schema goes from version 7 to version 9.
+## [0.6.0] - 2026-12-14
+
+Projects (planned as 0.5) and the browser extension ship together, so there is no 0.5.0 release. The vault schema goes from version 7 to version 9.
 
 ### Added
 
@@ -65,6 +67,7 @@ First release published to PyPI. The vault schema goes from version 2 to version
 
 Earlier releases (0.1 and 0.2) delivered the local vault, the web app, and GitHub, arXiv, and Hugging Face import with cross-linking. They predate this changelog.
 
-[Unreleased]: https://github.com/Abhinav-a-bit-2/Devos-vault/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Abhinav-a-bit-2/Devos-vault/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Abhinav-a-bit-2/Devos-vault/compare/v0.4.0...v0.6.0
 [0.4.0]: https://github.com/Abhinav-a-bit-2/Devos-vault/compare/c9ada7d...v0.4.0
 [0.3.0]: https://github.com/Abhinav-a-bit-2/Devos-vault/commit/c9ada7d
