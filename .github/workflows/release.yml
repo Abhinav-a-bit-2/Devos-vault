@@ -1,8 +1,8 @@
 name: release
 
-# Push a tag such as v0.4.0 to publish that version to PyPI. The publish job waits for
+# Push a tag such as v0.6.0 to publish that version to PyPI. The publish job waits for
 # approval in the protected "pypi" environment. Run the workflow by hand ("Run workflow")
-# to publish a dry run to TestPyPI instead.
+# for a dry run that builds and smoke-tests the package without publishing it.
 on:
   push:
     tags: ['v*']
@@ -47,25 +47,6 @@ jobs:
         with:
           name: dist
           path: dist/
-
-  testpypi:
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: testpypi
-      url: https://test.pypi.org/p/devos-vault
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-          skip-existing: true
 
   pypi:
     if: github.ref_type == 'tag'

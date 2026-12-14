@@ -183,7 +183,7 @@ python -m pip wheel . --no-deps --wheel-dir dist
 
 ## Release
 
-Releases go to PyPI from GitHub Actions with trusted publishing; no API token is stored anywhere. Bump `__version__` in `src/devos/__init__.py` and `version` in `web/package.json`, add a dated section to `CHANGELOG.md`, rebuild the UI, then push a tag such as `v0.6.0`. The [release workflow](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/.github/workflows/release.yml) checks the tag against the version and the changelog, builds and smoke-tests the wheel, waits for approval in the `pypi` environment, publishes, and creates the GitHub release. Running the workflow by hand publishes to TestPyPI instead.
+Releases go to PyPI from GitHub Actions with trusted publishing; no API token is stored anywhere. Bump `__version__` in `src/devos/__init__.py` and `version` in `web/package.json`, add a dated section to `CHANGELOG.md`, rebuild the UI, then push a tag such as `v0.6.0`. The [release workflow](https://github.com/Abhinav-a-bit-2/Devos-vault/blob/main/.github/workflows/release.yml) checks the tag against the version and the changelog, builds and smoke-tests the wheel, waits for approval in the `pypi` environment, publishes, and creates the GitHub release. Running the workflow by hand builds and smoke-tests the package without publishing it.
 
 ## License
 
